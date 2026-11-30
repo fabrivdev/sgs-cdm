@@ -103,10 +103,8 @@ function ClosureMatrix({ data, branch }: { data: Dashboard; branch: string }) {
 function Workload({ data }: { data: Dashboard }) {
   const series = TIME_TYPES.filter(type => data.months.some(month => month.hours[type] !== 0));
   return <Panel className={card}>
-    <SectionHeader title="Horas de OS cerradas por tipo de tiempo" actions={<span className="text-xs text-muted-foreground">
-      {decimal.format(data.recordedHours)} h · {decimal.format(data.recordedKm)} KM
-    </span>} />
-    {series.length ? <div className={chartClass} role="img" aria-label="Horas registradas en órdenes por mes de cierre y tipo de tiempo">
+    <SectionHeader title="Horas de OS cerradas por tipo de tiempo" />
+    {series.length ? <div className={cn(chartClass, "xl:h-0 xl:flex-1")} role="img" aria-label="Horas registradas en órdenes por mes de cierre y tipo de tiempo">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data.months.map(month => ({ name: month.name, ...month.hours }))} stackOffset="sign"
           margin={{ top: 10, right: 4, left: 0, bottom: 0 }}>
@@ -120,9 +118,6 @@ function Workload({ data }: { data: Dashboard }) {
         </BarChart>
       </ResponsiveContainer>
     </div> : <p className="py-8 text-center text-sm text-muted-foreground">Sin horas registradas en los cierres del período.</p>}
-    {!!data.closures.length && <p className="mt-2 border-t pt-2 text-xs text-muted-foreground">
-      {integer.format(data.withHours)} de {integer.format(data.closures.length)} OS con horas registradas
-    </p>}
   </Panel>;
 }
 
@@ -162,17 +157,18 @@ function TimeTypeMix({ data }: { data: Dashboard }) {
 
 
 function EquipmentReturns({ data }: { data: Dashboard }) {
+  const top = data.returns.filter(row => row.returned > 0).slice(0, 7);
   return <Panel className={card}>
     <SectionHeader title="Máquinas que vuelven a requerir servicio en 90 días" />
-    {data.returns.length ? <div className={tableScroll}>
-      <table className="w-full min-w-[290px] text-xs tabular-nums">
-        <thead className={tableHeader}><tr>
+    {top.length ? <div className="mt-2">
+      <table className="w-full text-xs tabular-nums">
+        <thead className="bg-muted text-muted-foreground"><tr>
           <th scope="col" className="px-2 py-2 text-left">Familia</th>
           <th scope="col" className="w-[44%] px-2 text-left">Volvieron</th>
           <th scope="col" className="whitespace-nowrap px-2 text-right">Máquinas</th>
         </tr></thead>
-        <tbody>{data.returns.map(row => <tr key={row.name} className="border-b last:border-0">
-          <th scope="row" className="px-2 py-2 text-left font-medium">{row.name}</th>
+        <tbody>{top.map(row => <tr key={row.name} className="border-b last:border-0">
+          <th scope="row" className="break-words px-2 py-2.5 text-left font-medium">{row.name}</th>
           <td className="px-2">
             <div className="grid grid-cols-[minmax(0,1fr)_3.5rem] items-center gap-2">
               <span aria-hidden className="h-2 overflow-hidden rounded-full bg-muted">
@@ -184,33 +180,56 @@ function EquipmentReturns({ data }: { data: Dashboard }) {
           <td className="whitespace-nowrap px-2 text-right text-muted-foreground">{integer.format(row.returned)} de {integer.format(row.total)}</td>
         </tr>)}</tbody>
       </table>
-    </div> : <p className="py-8 text-center text-sm text-muted-foreground">Sin máquinas con 90 días de seguimiento en el período.</p>}
+    </div> : <p className="py-8 text-center text-sm text-muted-foreground">{data.returns.length
+      ? "No se registraron retornos dentro de los 90 días."
+      : "Sin máquinas con 90 días de seguimiento en el período."}</p>}
   </Panel>;
 }
 
 function CustomerConcentration({ data }: { data: Dashboard }) {
-  const max = Math.max(1, ...data.customers.flatMap(row => [row.hoursShare, row.machineShare]));
+  const { top, others } = data.customers;
+  const max = Math.max(1, ...top.flatMap(row => [row.hoursShare, row.machineShare]));
+  const step = [1, 2, 5, 10, 15, 20, 25].find(value => value * 4 >= max) ?? 25;
+  const scale = step * 4;
+  const axis = [0, 1, 2, 3, 4].map(index => index * 25);
+  const columns = "grid grid-cols-[minmax(5.5rem,1fr)_minmax(0,1.1fr)_2.85rem_3.15rem] items-center gap-2 sm:grid-cols-[minmax(8rem,1fr)_minmax(0,1.4fr)_3.5rem_4.5rem]";
   return <Panel className={card}>
     <SectionHeader title="Concentración de la atención por cliente" />
-    {data.customers.length ? <>
-      <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span><i aria-hidden className="mr-1 inline-block size-2.5 rounded-sm" style={{ background: primary }} />% horas</span>
-        <span><i aria-hidden className="mr-1 inline-block size-2.5 rounded-sm" style={{ background: slate }} />% máquinas</span>
+    {top.length ? <div className="mt-2 min-w-0 text-xs tabular-nums">
+      <div className={cn(columns, "rounded-t bg-muted px-2 py-2 font-medium text-muted-foreground")}>
+        <span>Cliente</span>
+        <span aria-hidden className="relative mx-1 h-4 text-[9px] sm:text-[10px]">
+          {axis.map((position, index) => <span key={position}
+            className={cn("absolute -translate-x-1/2", index % 2 !== 0 && "hidden sm:inline")}
+            style={{ left: position + "%" }}>{step * index}%</span>)}
+        </span>
+        <span className="text-right"><i aria-hidden className="mr-1 hidden size-2 rounded-full align-baseline sm:inline-block" style={{ background: primary }} />Horas</span>
+        <span className="text-right"><i aria-hidden className="mr-1 hidden size-2 rounded-full align-baseline sm:inline-block" style={{ background: slate }} />Máquinas</span>
       </div>
-      <ol className={cn(tableScroll, "space-y-1.5 text-xs tabular-nums")}>
-        {data.customers.map(row => <li key={row.name} className="grid grid-cols-[minmax(72px,1fr)_minmax(0,1.1fr)_5.8rem] items-center gap-2 border-b pb-1.5 last:border-0">
+      <ol>
+        {top.map(row => <li key={row.name} className={cn(columns, "border-b px-2")}>
           <span title={row.name} className="truncate font-medium">{row.name}</span>
-          <span aria-hidden className="grid gap-1">
-            <span className="block h-1.5 rounded-sm" style={{ width: row.hoursShare / max * 100 + "%", background: primary }} />
-            <span className="block h-1.5 rounded-sm" style={{ width: row.machineShare / max * 100 + "%", background: slate }} />
+          <span aria-hidden className="relative mx-1 block h-[33px]">
+            {axis.map(position => <i key={position} className="absolute inset-y-0 border-l border-border/70" style={{ left: position + "%" }} />)}
+            <span className="absolute top-1/2 h-0.5 -translate-y-1/2 bg-muted-foreground/40" style={{
+              left: Math.min(row.hoursShare, row.machineShare) / scale * 100 + "%",
+              width: Math.abs(row.hoursShare - row.machineShare) / scale * 100 + "%",
+            }} />
+            <span className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-[85%] rounded-full ring-1 ring-card"
+              style={{ left: row.hoursShare / scale * 100 + "%", background: primary }} />
+            <span className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-[20%] rounded-full ring-1 ring-card"
+              style={{ left: row.machineShare / scale * 100 + "%", background: slate }} />
           </span>
-          <span className="grid grid-cols-2 gap-1 text-right font-medium">
-            <span><span className="sr-only">Horas </span>{percent(row.hoursShare)}</span>
-            <span className="text-muted-foreground"><span className="sr-only">Máquinas </span>{percent(row.machineShare)}</span>
-          </span>
+          <span className="whitespace-nowrap text-right font-semibold"><span className="sr-only">Horas </span>{percent(row.hoursShare)}</span>
+          <span className="whitespace-nowrap text-right text-muted-foreground"><span className="sr-only">Máquinas </span>{percent(row.machineShare)}</span>
         </li>)}
       </ol>
-    </> : <p className="py-8 text-center text-sm text-muted-foreground">Sin horas con cliente y chasis identificados en el período.</p>}
+      {others && <div className={cn(columns, "rounded-b bg-muted/60 px-2 py-2.5 font-semibold")}>
+        <span className="col-span-2">Otros</span>
+        <span className="whitespace-nowrap text-right"><span className="sr-only">Horas </span>{percent(others.hoursShare)}</span>
+        <span className="whitespace-nowrap text-right"><span className="sr-only">Máquinas </span>{percent(others.machineShare)}</span>
+      </div>}
+    </div> : <p className="py-8 text-center text-sm text-muted-foreground">Sin horas con cliente y chasis identificados en el período.</p>}
   </Panel>;
 }
 

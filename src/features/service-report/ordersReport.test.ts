@@ -3,7 +3,7 @@ import { type OrderReportRow, prepareOrderReportRows, summarizeOrdersReport } fr
 
 const order = (os_numero: string, fecha_abierta_os: string | null, fields: Partial<OrderReportRow> = {}): OrderReportRow => ({
   os_numero, fecha_abierta_os, fecha_cierre_os: null, situacion_os: "Abierta", tipo_tiempo: null,
-  servicios_cantidad: null, km_cantidad: null, marca: "CLAAS", cliente_nombre: null,
+  servicios_cantidad: null, marca: "CLAAS", cliente_nombre: null,
   nro_chasis: null, problema: null, ...fields,
 });
 
@@ -36,16 +36,14 @@ describe("Informe operativo de órdenes", () => {
       order("01-001", "2025-01-02"),
       order("01-002", "2025-02-16"),
       order("01-003", "2026-01-28", { situacion_os: "Cerrada", fecha_cierre_os: "2026-02-06",
-        servicios_cantidad: 12, km_cantidad: 25, totales: { Cliente: { horas: 8 }, Garantia: { horas: 4 } } }),
+        servicios_cantidad: 12, totales: { Cliente: { horas: 8 }, Garantia: { horas: 4 } } }),
     ]);
     const result = summarizeOrdersReport(rows, 2026, 2, 15);
     expect(result.previousAdmissions.map(row => row.id)).toEqual(["01-001"]);
     expect(result.previousClosuresObserved).toBe(false);
     expect(result.months[0].hours.Cliente).toBe(0);
     expect(result.months[1].hours).toMatchObject({ Cliente: 8, Garantia: 4 });
-    expect(result.recordedHours).toBe(12);
     expect(result.hoursByType).toMatchObject({ Cliente: 8, Garantia: 4 });
-    expect(result.recordedKm).toBe(25);
   });
 
   it("calcula la tasa de cierre sobre las aperturas válidas al corte y mantiene separado el plazo", () => {
@@ -102,9 +100,21 @@ describe("Informe operativo de órdenes", () => {
       order("01-04", "2026-01-04", { ...closed, nro_chasis: "LX10003", owner: "Campos del Mañana", servicios_cantidad: 500 }),
       order("01-05", "2026-01-05", { ...closed, nro_chasis: "LX10004", cliente_nombre: "Pagador", payer: "P22", servicios_cantidad: 300 }),
     ]);
-    expect(summarizeOrdersReport(rows, 2026, 1).customers).toEqual([
+    expect(summarizeOrdersReport(rows, 2026, 1).customers.top).toEqual([
       { name: "Agro SA", hours: 80, machines: 1, hoursShare: 80, machineShare: 50 },
       { name: "Rural", hours: 20, machines: 1, hoursShare: 20, machineShare: 50 },
     ]);
+    expect(summarizeOrdersReport(rows, 2026, 1).customers.others).toBeNull();
+  });
+
+  it("agrupa el resto de los clientes sin cambiar los denominadores de horas ni de máquinas", () => {
+    const rows = prepareOrderReportRows(Array.from({ length: 10 }, (_, index) =>
+      order("01-" + index, "2026-01-01", { situacion_os: "Cerrada", fecha_cierre_os: "2026-01-20",
+        owner: "Cliente " + index, nro_chasis: "TEST" + (10000 + index), servicios_cantidad: 9 - index })));
+    const { top, others } = summarizeOrdersReport(rows, 2026, 1).customers;
+    expect(top.length).toBe(8);
+    expect(top[0]).toMatchObject({ name: "Cliente 0", hoursShare: 20, machineShare: 10 });
+    expect(others?.hoursShare).toBeCloseTo(100 / 45);
+    expect(others?.machineShare).toBe(20);
   });
 });

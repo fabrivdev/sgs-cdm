@@ -20,7 +20,7 @@ const branches = {
   loja: "Loja",
 } as const;
 const branchColumns = Object.entries(branches).map(([alias, key]) => alias + ":raw_data->" + key);
-const columns = "os_numero,fecha_abierta_os,fecha_cierre_os,situacion_os,marca,cliente_nombre,nro_chasis,problema,tipo_tiempo,servicios_cantidad,km_cantidad";
+const columns = "os_numero,fecha_abierta_os,fecha_cierre_os,situacion_os,marca,cliente_nombre,nro_chasis,problema,tipo_tiempo,servicios_cantidad";
 const reportColumns = [
   columns, ...branchColumns, 'dolphinBranch:raw_data->>"Cod. Sucursal"',
   "job:trabajos!ordenes_servicio_importadas_trabajo_id_fkey(sucursal)",
@@ -32,7 +32,7 @@ const reportColumns = [
 type OrderTable = Tables<"ordenes_servicio_importadas">;
 export type OrderReportRow = Pick<OrderTable,
   "os_numero" | "fecha_abierta_os" | "fecha_cierre_os" | "situacion_os" | "marca" | "cliente_nombre" |
-  "nro_chasis" | "problema" | "tipo_tiempo" | "servicios_cantidad" | "km_cantidad"> &
+  "nro_chasis" | "problema" | "tipo_tiempo" | "servicios_cantidad"> &
   Partial<Record<keyof typeof branches | "totales", Json>> & {
     owner?: string | null;
     payer?: string | null;
@@ -125,7 +125,7 @@ export function prepareOrderReportRows(rows: OrderReportRow[]) {
       chassis: reportChassisKey(row.nro_chasis), family: equipmentFamily(row),
       customer: customerKey(normalizeReportCustomerName(owner)), customerName: owner,
       eligibleService: !preparation.test(normalize(row.observation || row.problema || "")),
-      hours, totalHours: Object.values(hours).reduce((a, b) => a + b, 0), km: number(row.km_cantidad),
+      hours, totalHours: Object.values(hours).reduce((a, b) => a + b, 0),
     };
   });
 }
@@ -183,7 +183,7 @@ function equipmentReturns(closures: PreparedOrder[], allRows: PreparedOrder[], t
     byFamily.set(name, group);
   }
   return [...byFamily.values()].map(row => ({ ...row, share: row.returned / row.total * 100 }))
-    .sort((a, b) => b.total - a.total || b.share - a.share || a.name.localeCompare(b.name, "es"));
+    .sort((a, b) => b.returned - a.returned || b.total - a.total || a.name.localeCompare(b.name, "es"));
 }
 
 function customerConcentration(closures: PreparedOrder[]) {
@@ -210,10 +210,18 @@ function customerConcentration(closures: PreparedOrder[]) {
   }
   const totalHours = [...clients.values()].reduce((sum, client) => sum + client.hours, 0);
   const totalMachines = [...clients.values()].reduce((sum, client) => sum + client.machines, 0);
-  if (!totalHours || !totalMachines) return [];
-  return [...clients.values()].filter(row => row.hours > 0)
-    .sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name, "es")).slice(0, 8)
-    .map(row => ({ ...row, hoursShare: row.hours / totalHours * 100, machineShare: row.machines / totalMachines * 100 }));
+  if (!totalHours || !totalMachines) return { top: [], others: null };
+  const top = [...clients.values()].filter(row => row.hours > 0)
+    .sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name, "es")).slice(0, 8);
+  const otherHours = totalHours - top.reduce((sum, row) => sum + row.hours, 0);
+  const otherMachines = totalMachines - top.reduce((sum, row) => sum + row.machines, 0);
+  return {
+    top: top.map(row => ({ ...row, hoursShare: row.hours / totalHours * 100, machineShare: row.machines / totalMachines * 100 })),
+    others: clients.size > top.length ? {
+      hoursShare: Math.max(0, otherHours) / totalHours * 100,
+      machineShare: otherMachines / totalMachines * 100,
+    } : null,
+  };
 }
 
 export function summarizeOrdersReport(rows: PreparedOrder[], year: number, month: number, cutoffDay?: number, allRows = rows) {
@@ -253,7 +261,5 @@ export function summarizeOrdersReport(rows: PreparedOrder[], year: number, month
   for (const row of closures) for (const type of TIME_TYPES) hoursByType[type] += Math.max(0, row.hours[type]);
   return { admissions, closures, pending, previousAdmissions, previousClosures, previousObserved, previousClosuresObserved,
     median: median(resolutionDays), p90: p90(resolutionDays), dated: resolutionDays.length,
-    recordedHours: closures.reduce((sum, row) => sum + row.totalHours, 0),
-    recordedKm: closures.reduce((sum, row) => sum + row.km, 0), withHours: closures.filter(row => row.totalHours > 0).length,
     months, byBranch, hoursByType, returns: equipmentReturns(closures, allRows, to), customers: customerConcentration(closures) };
 }
