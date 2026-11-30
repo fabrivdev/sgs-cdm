@@ -78,8 +78,8 @@ const number = (value: unknown) => Number.isFinite(Number(value)) ? Number(value
 const emptyHours = () => Object.fromEntries(TIME_TYPES.map(type => [type, 0])) as Record<TimeType, number>;
 const asObject = (value: Json | undefined) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 export const AGE_BANDS = [
-  { label: "0–7 d", min: 0, max: 7 },
-  { label: "8–30 d", min: 8, max: 30 },
+  { label: "0–15 d", min: 0, max: 15 },
+  { label: "16–30 d", min: 16, max: 30 },
   { label: "31–60 d", min: 31, max: 60 },
   { label: "61–90 d", min: 61, max: 90 },
   { label: "91+ d", min: 91, max: Infinity },
@@ -131,6 +131,23 @@ export function prepareOrderReportRows(rows: OrderReportRow[]) {
 }
 
 export type PreparedOrder = ReturnType<typeof prepareOrderReportRows>[number];
+export type HoursDate = "opened" | "closed";
+
+export function summarizeOrderHours(rows: PreparedOrder[], month: number, date: HoursDate) {
+  const hoursByType = emptyHours();
+  const months = MONTHS.slice(0, month).map(name => ({ name, hours: emptyHours() }));
+  for (const row of rows) {
+    const monthIndex = Number(row[date]?.slice(5, 7)) - 1;
+    const bucket = months[monthIndex];
+    if (!bucket) continue;
+    for (const type of TIME_TYPES) {
+      bucket.hours[type] += row.hours[type];
+      hoursByType[type] += Math.max(0, row.hours[type]);
+    }
+  }
+  return { hoursByType, months };
+}
+
 const RETURN_DAYS = 90;
 const within = (day: string | null, from: string, to: string) => day !== null && day >= from && day <= to;
 const belongsToYear = (day: string | null, year: number) => day?.startsWith(String(year) + "-") ?? false;
@@ -168,7 +185,7 @@ function equipmentReturns(closures: PreparedOrder[], allRows: PreparedOrder[], t
     const prior = firstClosed.get(row.chassis);
     if (!prior || row.closed < prior.closed! || (row.closed === prior.closed && row.id < prior.id)) firstClosed.set(row.chassis, row);
   }
-  const byFamily = new Map<string, { name: string; total: number; returned: number }>();
+  const byFamily = new Map<string, { name: string; total: number; returned: number; orders: Map<string, PreparedOrder> }>();
   for (const row of firstClosed.values()) {
     const closed = row.closed!;
     if (!latestEvent || age(closed, latestEvent) < RETURN_DAYS) continue;
@@ -177,17 +194,20 @@ function equipmentReturns(closures: PreparedOrder[], allRows: PreparedOrder[], t
       visit.family && !visit.family.endsWith(" · sin familia") ? [visit.family] : []));
     const name = row.family && !row.family.endsWith(" · sin familia") ? row.family
       : identifiedFamilies.size === 1 ? [...identifiedFamilies][0] : row.family ?? "Sin familia identificada";
-    const group = byFamily.get(name) ?? { name, total: 0, returned: 0 };
+    const group = byFamily.get(name) ?? { name, total: 0, returned: 0, orders: new Map<string, PreparedOrder>() };
     group.total++;
-    if (machineVisits.some(visit => visit.id !== row.id && visit.opened! > closed && age(closed, visit.opened!) <= RETURN_DAYS)) group.returned++;
+    const returns = machineVisits.filter(visit =>
+      visit.id !== row.id && visit.opened! > closed && age(closed, visit.opened!) <= RETURN_DAYS);
+    if (returns.length) group.returned++;
+    for (const visit of returns) group.orders.set(visit.id, visit);
     byFamily.set(name, group);
   }
-  return [...byFamily.values()].map(row => ({ ...row, share: row.returned / row.total * 100 }))
+  return [...byFamily.values()].map(({ orders, ...row }) => ({ ...row, share: row.returned / row.total * 100, orders: [...orders.values()] }))
     .sort((a, b) => b.returned - a.returned || b.total - a.total || a.name.localeCompare(b.name, "es"));
 }
 
 function customerConcentration(closures: PreparedOrder[]) {
-  const clients = new Map<string, { name: string; hours: number; machines: number }>();
+  const clients = new Map<string, { name: string; hours: number; machines: number; orders: PreparedOrder[] }>();
   const owners = new Map<string, { date: string; clients: Set<string> }>();
   const attributed = closures.filter(row => row.chassis && row.customer && row.closed !== null);
   for (const row of attributed) {
@@ -200,7 +220,8 @@ function customerConcentration(closures: PreparedOrder[]) {
   for (const row of attributed) {
     const owner = owners.get(row.chassis)!;
     if (owner.clients.size !== 1) continue;
-    const client = clients.get(row.customer) ?? { name: row.customerName, hours: 0, machines: 0 };
+    const client = clients.get(row.customer) ?? { name: row.customerName, hours: 0, machines: 0, orders: [] };
+    client.orders.push(row);
     client.hours += Math.max(0, row.totalHours);
     if (owner.clients.has(row.customer) && !counted.has(row.chassis)) {
       client.machines++;
@@ -211,15 +232,17 @@ function customerConcentration(closures: PreparedOrder[]) {
   const totalHours = [...clients.values()].reduce((sum, client) => sum + client.hours, 0);
   const totalMachines = [...clients.values()].reduce((sum, client) => sum + client.machines, 0);
   if (!totalHours || !totalMachines) return { top: [], others: null };
-  const top = [...clients.values()].filter(row => row.hours > 0)
+  const top = [...clients.entries()].map(([key, client]) => ({ key, ...client })).filter(row => row.hours > 0)
     .sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name, "es")).slice(0, 8);
   const otherHours = totalHours - top.reduce((sum, row) => sum + row.hours, 0);
   const otherMachines = totalMachines - top.reduce((sum, row) => sum + row.machines, 0);
+  const topKeys = new Set(top.map(row => row.key));
   return {
     top: top.map(row => ({ ...row, hoursShare: row.hours / totalHours * 100, machineShare: row.machines / totalMachines * 100 })),
     others: clients.size > top.length ? {
       hoursShare: Math.max(0, otherHours) / totalHours * 100,
       machineShare: otherMachines / totalMachines * 100,
+      orders: [...clients.entries()].flatMap(([key, client]) => topKeys.has(key) ? [] : client.orders),
     } : null,
   };
 }
@@ -235,31 +258,29 @@ export function summarizeOrdersReport(rows: PreparedOrder[], year: number, month
   const previousClosures = rows.filter(row => within(row.closed, previous.from, previous.to));
   const previousObserved = rows.some(row => belongsToYear(row.opened, year - 1));
   const previousClosuresObserved = rows.some(row => belongsToYear(row.closed, year - 1));
+  const workload = summarizeOrderHours(closures, month, "closed");
   const months = MONTHS.slice(0, month).map((name, index) => {
     const key = "-" + String(index + 1).padStart(2, "0");
     const opened = admissions.filter(row => row.opened?.slice(4, 7) === key);
     const closed = closures.filter(row => row.closed?.slice(4, 7) === key);
-    const hours = emptyHours();
-    for (const row of closed) for (const type of TIME_TYPES) hours[type] += row.hours[type];
-    return { name, opened, closed, hours,
+    return { name, opened, closed, hours: workload.months[index].hours,
       previousOpened: previousAdmissions.filter(row => row.opened?.slice(4, 7) === key).length };
   });
   const branchNames = new Set([...SUCURSALES, ...[...admissions, ...closures].map(row => row.branch)]);
   const byBranch = Array.from(branchNames, name => {
     const branchClosures = closures.filter(row => row.branch === name);
-    const days = branchClosures.flatMap(row => row.opened && row.closed ? [age(row.opened, row.closed)] : []).sort((a, b) => a - b);
+    const dated = branchClosures.flatMap(order => order.opened && order.closed ? [{ order, days: age(order.opened, order.closed) }] : []);
+    const closureOrders = AGE_BANDS.map(band => dated.filter(row => row.days >= band.min && row.days <= band.max).map(row => row.order));
     const opened = admissions.filter(row => row.branch === name && activeOrder(row));
     const closedAtCutoff = opened.filter(row => row.closed !== null && row.closed <= to).length;
     return {
-      name, opened: opened.length, closedAtCutoff, dated: days.length,
+      name, opened: opened.length, closedAtCutoff, dated: dated.length,
       closureShare: opened.length ? closedAtCutoff / opened.length * 100 : null,
-      closureBands: AGE_BANDS.map(band => days.filter(value => value >= band.min && value <= band.max).length),
+      closureBands: closureOrders.map(orders => orders.length), closureOrders,
     };
   });
   const resolutionDays = closures.flatMap(row => row.opened && row.closed ? [age(row.opened, row.closed)] : []).sort((a, b) => a - b);
-  const hoursByType = emptyHours();
-  for (const row of closures) for (const type of TIME_TYPES) hoursByType[type] += Math.max(0, row.hours[type]);
   return { admissions, closures, pending, previousAdmissions, previousClosures, previousObserved, previousClosuresObserved,
     median: median(resolutionDays), p90: p90(resolutionDays), dated: resolutionDays.length,
-    months, byBranch, hoursByType, returns: equipmentReturns(closures, allRows, to), customers: customerConcentration(closures) };
+    months, byBranch, hoursByType: workload.hoursByType, returns: equipmentReturns(closures, allRows, to), customers: customerConcentration(closures) };
 }

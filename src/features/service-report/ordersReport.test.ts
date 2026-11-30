@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type OrderReportRow, prepareOrderReportRows, summarizeOrdersReport } from "./ordersReport";
+import { type OrderReportRow, prepareOrderReportRows, summarizeOrderHours, summarizeOrdersReport } from "./ordersReport";
 
 const order = (os_numero: string, fecha_abierta_os: string | null, fields: Partial<OrderReportRow> = {}): OrderReportRow => ({
   os_numero, fecha_abierta_os, fecha_cierre_os: null, situacion_os: "Abierta", tipo_tiempo: null,
@@ -62,6 +62,16 @@ describe("Informe operativo de órdenes", () => {
     expect(result.p90).toBe(29);
   });
 
+  it("separa los cierres a los 15 y 16 días para filtrar sus horas", () => {
+    const rows = prepareOrderReportRows([
+      order("01-01", "2026-01-01", { situacion_os: "Cerrada", fecha_cierre_os: "2026-01-16", tipo_tiempo: "Garantía", servicios_cantidad: 3 }),
+      order("01-02", "2026-01-01", { situacion_os: "Cerrada", fecha_cierre_os: "2026-01-17", tipo_tiempo: "Cliente", servicios_cantidad: 8 }),
+    ]);
+    const branch = summarizeOrdersReport(rows, 2026, 1).byBranch.find(row => row.name === "Santa Rita")!;
+    expect(branch.closureBands).toEqual([1, 1, 0, 0, 0]);
+    expect(summarizeOrderHours(branch.closureOrders[0], 1, "closed").hoursByType).toMatchObject({ Garantia: 3, Cliente: 0 });
+  });
+
   it("recupera la sucursal del trabajo vinculado y diferencia los códigos de Dolphin", () => {
     const rows = prepareOrderReportRows([
       order("100001", "2026-01-01", { sucursal: "CENTRAL", dolphinBranch: "1", job: { sucursal: "Loma Plata" } }),
@@ -76,7 +86,8 @@ describe("Informe operativo de órdenes", () => {
     const rows = prepareOrderReportRows([
       order("01-01", "2026-01-01", { nro_chasis: "AX-10001", canonical_model: "AXION 870",
         situacion_os: "Cerrada", fecha_cierre_os: "2026-01-10" }),
-      order("02-01", "2026-04-10", { nro_chasis: "AX10001", canonical_model: "AXION 870" }),
+      order("02-01", "2026-04-10", { nro_chasis: "AX10001", canonical_model: "AXION 870", situacion_os: "Cerrada",
+        fecha_cierre_os: "2026-05-02", tipo_tiempo: "Garantía", servicios_cantidad: 8 }),
       order("01-02", "2026-04-15", { nro_chasis: "AX10001", canonical_model: "AXION 870",
         situacion_os: "Cerrada", fecha_cierre_os: "2026-04-18" }),
       order("01-03", "2026-01-02", { nro_chasis: "AX10002", canonical_model: "AXION 950",
@@ -88,7 +99,11 @@ describe("Informe operativo de órdenes", () => {
       order("02-04", "2026-06-30"),
     ]);
     const result = summarizeOrdersReport(rows.filter(row => row.branch === "Santa Rita"), 2026, 6, undefined, rows);
-    expect(result.returns).toEqual([{ name: "AXION", total: 2, returned: 1, share: 50 }]);
+    expect(result.returns).toMatchObject([{ name: "AXION", total: 2, returned: 1, share: 50 }]);
+    expect(result.returns[0].orders.map(row => row.id)).toEqual(["02-01"]);
+    const returnHours = summarizeOrderHours(result.returns[0].orders, 6, "opened");
+    expect(returnHours.months[3].hours.Garantia).toBe(8);
+    expect(returnHours.months[4].hours.Garantia).toBe(0);
   });
 
   it("compara horas y chasis distintos por cliente externo sobre el total del período", () => {
@@ -100,7 +115,7 @@ describe("Informe operativo de órdenes", () => {
       order("01-04", "2026-01-04", { ...closed, nro_chasis: "LX10003", owner: "Campos del Mañana", servicios_cantidad: 500 }),
       order("01-05", "2026-01-05", { ...closed, nro_chasis: "LX10004", cliente_nombre: "Pagador", payer: "P22", servicios_cantidad: 300 }),
     ]);
-    expect(summarizeOrdersReport(rows, 2026, 1).customers.top).toEqual([
+    expect(summarizeOrdersReport(rows, 2026, 1).customers.top).toMatchObject([
       { name: "Agro SA", hours: 80, machines: 1, hoursShare: 80, machineShare: 50 },
       { name: "Rural", hours: 20, machines: 1, hoursShare: 20, machineShare: 50 },
     ]);
@@ -116,5 +131,6 @@ describe("Informe operativo de órdenes", () => {
     expect(top[0]).toMatchObject({ name: "Cliente 0", hoursShare: 20, machineShare: 10 });
     expect(others?.hoursShare).toBeCloseTo(100 / 45);
     expect(others?.machineShare).toBe(20);
+    expect(others?.orders.map(row => row.id)).toEqual(["01-8", "01-9"]);
   });
 });
