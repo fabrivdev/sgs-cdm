@@ -2,11 +2,15 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { canonicalSituacion, canonicalTipoTiempo, marcaDesdeOS } from "@/features/service-orders/useOperationsModel";
 import { resolveDashboardServiceOrderBranch } from "@/lib/serviceOrderBranch";
+import { normalizeTechnicianName } from "@/lib/technicianMatching";
 import { MONTHS, TIME_TYPES, type TimeType, yearWindow } from "./model";
 
 const branches = {
   canonical_branch: "canonical_branch",
   source_branch_code: "source_branch_code",
+  source_branch: "source_branch",
+  branch: "branch",
+  branch_code: "branch_code",
   sucursal: "Sucursal",
   sucursal_upper: "SUCURSAL",
   FILIAL: "FILIAL",
@@ -14,12 +18,24 @@ const branches = {
   loja: "Loja",
 } as const;
 const branchColumns = Object.entries(branches).map(([alias, key]) => alias + ":raw_data->" + key);
-const columns = "os_numero,fecha_abierta_os,fecha_cierre_os,situacion_os,marca,cliente_nombre,nro_chasis,responsable,tipo_tiempo,servicios_cantidad,km_cantidad,problema";
+const columns = "os_numero,fecha_abierta_os,fecha_cierre_os,situacion_os,marca,cliente_nombre,responsable,tipo_tiempo,servicios_cantidad,km_cantidad";
+const reportColumns = [
+  columns, ...branchColumns, 'dolphinBranch:raw_data->>"Cod. Sucursal"',
+  "job:trabajos!ordenes_servicio_importadas_trabajo_id_fkey(sucursal)",
+  "totales:raw_data->totales_por_tipo", "principales:raw_data->tecnicos_responsables",
+].join(",");
 type OrderTable = Tables<"ordenes_servicio_importadas">;
 export type OrderReportRow = Pick<OrderTable,
   "os_numero" | "fecha_abierta_os" | "fecha_cierre_os" | "situacion_os" | "marca" | "cliente_nombre" |
-  "nro_chasis" | "responsable" | "tipo_tiempo" | "servicios_cantidad" | "km_cantidad" | "problema"> &
-  Partial<Record<keyof typeof branches | "totales" | "modelo", Json>>;
+  "responsable" | "tipo_tiempo" | "servicios_cantidad" | "km_cantidad"> &
+  Partial<Record<keyof typeof branches | "totales" | "principales", Json>> & {
+    dolphinBranch?: string | null;
+    job?: { sucursal: string | null } | null;
+  };
+
+const dolphinBranchCodes: Record<string, string> = {
+  "2": "Katuete", "4": "Misiones", "5": "Loma Plata", "7": "Santa Rosa",
+};
 
 export async function loadOrdersReport(to: string, signal: AbortSignal) {
   const upper = new Date(to + "T00:00:00Z");
@@ -31,7 +47,7 @@ export async function loadOrdersReport(to: string, signal: AbortSignal) {
   for (;;) {
     signal.throwIfAborted();
     const request = supabase.from("ordenes_servicio_importadas")
-      .select([columns, ...branchColumns, "totales:raw_data->totales_por_tipo", "modelo:raw_data->>canonical_model"].join(","))
+      .select(reportColumns)
       .or("fecha_abierta_os.lt." + end + ",and(fecha_abierta_os.is.null,fecha_cierre_os.lt." + end + ")")
       .order("os_numero").limit(page).abortSignal(signal);
     const { data, error } = await (cursor === null ? request : request.gt("os_numero", cursor))
@@ -56,14 +72,26 @@ export const AGE_BANDS = [
   { label: "91+ d", min: 91, max: Infinity },
 ];
 
+function resolveOrderBranch(row: OrderReportRow) {
+  const rawData = Object.fromEntries(Object.entries(branches).map(([alias, key]) => [key, row[alias as keyof typeof branches]]));
+  const sourceBranch = resolveDashboardServiceOrderBranch({ jobBranch: row.job?.sucursal, rawData, orderNumber: row.os_numero });
+  // El campo Cod. Sucursal de Dolphin tiene su propio catálogo. CENTRAL no identifica una sede operativa.
+  const dolphinBranch = dolphinBranchCodes[String(row.dolphinBranch ?? "").trim().replace(/^0+/, "")];
+  return sourceBranch ?? dolphinBranch
+    ?? resolveDashboardServiceOrderBranch({ clientName: row.cliente_nombre }) ?? "Sin sucursal";
+}
+
 export function prepareOrderReportRows(rows: OrderReportRow[]) {
   return rows.map(row => {
     const opened = datePart(row.fecha_abierta_os);
     const status = canonicalSituacion(row.situacion_os);
     const close = datePart(row.fecha_cierre_os);
     const closed = status === "Cerrada" && close && (!opened || close >= opened) ? close : null;
-    const rawData = Object.fromEntries(Object.entries(branches).map(([alias, key]) => [key, row[alias as keyof typeof branches]]));
-    const branch = resolveDashboardServiceOrderBranch({ rawData, orderNumber: row.os_numero, clientName: row.cliente_nombre }) ?? "Sin sucursal";
+    const branch = resolveOrderBranch(row);
+    const technicians = Array.isArray(row.principales)
+      ? row.principales.flatMap(value => typeof value === "string" ? [normalizeTechnicianName(value)] : []).filter(Boolean)
+      : [];
+    const principal = normalizeTechnicianName(row.responsable);
     const hours = emptyHours();
     const items = Object.entries(asObject(row.totales));
     for (const [label, totals] of items.length ? items : [[row.tipo_tiempo, { horas: row.servicios_cantidad }]] as const) {
@@ -73,8 +101,7 @@ export function prepareOrderReportRows(rows: OrderReportRow[]) {
     }
     return {
       id: row.os_numero, opened, closed, status, branch, brand: marcaDesdeOS(row.marca),
-      client: row.cliente_nombre, chassis: row.nro_chasis, technician: row.responsable,
-      model: typeof row.modelo === "string" ? row.modelo : null, description: row.problema,
+      technicians: [...new Set(technicians.length ? technicians : principal ? [principal] : [])],
       hours, totalHours: Object.values(hours).reduce((a, b) => a + b, 0), km: number(row.km_cantidad),
     };
   });
@@ -98,6 +125,32 @@ function median(sortedDays: number[]) {
 
 function p90(sortedDays: number[]) {
   return sortedDays[Math.ceil(sortedDays.length * 0.9) - 1] ?? null;
+}
+
+function rankTechnicians(admissions: PreparedOrder[], previous: PreparedOrder[], cutoff: string) {
+  function byTechnician(orders: PreparedOrder[]) {
+    const groups = new Map<string, Map<string, PreparedOrder>>();
+    for (const order of orders) {
+      if (order.status === "Anulada" || order.status === "Cancelada") continue;
+      for (const name of order.technicians) {
+        const group = groups.get(name) ?? new Map<string, PreparedOrder>();
+        group.set(order.id, order);
+        groups.set(name, group);
+      }
+    }
+    return groups;
+  }
+  const previousGroups = byTechnician(previous);
+  return [...byTechnician(admissions)].map(([name, group]) => {
+    const closedDays: number[] = [];
+    let pending = 0;
+    for (const row of group.values()) {
+      if (row.opened && row.closed && row.closed <= cutoff) closedDays.push(age(row.opened, row.closed));
+      else if (priorKnownOpen(row, cutoff)) pending++;
+    }
+    return { name, opened: group.size, closed: closedDays.length, pending,
+      previous: previousGroups.get(name)?.size ?? 0, median: median(closedDays.sort((a, b) => a - b)) };
+  }).sort((a, b) => b.opened - a.opened || b.closed - a.closed || a.name.localeCompare(b.name, "es"));
 }
 
 export function summarizeOrdersReport(rows: PreparedOrder[], year: number, month: number, cutoffDay?: number) {
@@ -130,15 +183,13 @@ export function summarizeOrdersReport(rows: PreparedOrder[], year: number, month
   const byBranch = Array.from(branchNames, name => {
     const branchClosures = closures.filter(row => row.branch === name);
     const days = branchClosures.flatMap(row => row.opened && row.closed ? [age(row.opened, row.closed)] : []).sort((a, b) => a - b);
-    const open = pending.filter(row => row.branch === name);
     return {
       name, opened: admissions.filter(row => row.branch === name).length,
       closed: branchClosures.length, dated: days.length,
       median: median(days), p90: p90(days),
-      bands: AGE_BANDS.map(band => open.filter(row => row.days >= band.min && row.days <= band.max)),
-      pending: open.length,
+      closureBands: AGE_BANDS.map(band => days.filter(value => value >= band.min && value <= band.max).length),
     };
-  }).sort((a, b) => b.pending - a.pending || b.opened - a.opened || a.name.localeCompare(b.name));
+  }).sort((a, b) => b.closed - a.closed || b.opened - a.opened || a.name.localeCompare(b.name));
   const resolutionDays = closures.flatMap(row => row.opened && row.closed ? [age(row.opened, row.closed)] : []).sort((a, b) => a - b);
   const historicalYears = Array.from({ length: 6 }, (_, index) => year - 5 + index)
     .filter(target => rows.some(row => belongsToYear(row.opened, target) || belongsToYear(row.closed, target)));
@@ -152,9 +203,11 @@ export function summarizeOrdersReport(rows: PreparedOrder[], year: number, month
         ? rows.filter(row => within(row.closed, window.from, window.to)).length : null,
     };
   });
+  const hoursByType = emptyHours();
+  for (const row of closures) for (const type of TIME_TYPES) hoursByType[type] += Math.max(0, row.hours[type]);
   return { admissions, closures, pending, previousAdmissions, previousClosures, previousObserved, previousClosuresObserved, undatedClosures,
     median: median(resolutionDays), p90: p90(resolutionDays), dated: resolutionDays.length,
     recordedHours: closures.reduce((sum, row) => sum + row.totalHours, 0),
     recordedKm: closures.reduce((sum, row) => sum + row.km, 0), withHours: closures.filter(row => row.totalHours > 0).length,
-    months, byBranch, history };
+    months, byBranch, history, hoursByType, technicians: rankTechnicians(admissions, previousAdmissions, to) };
 }

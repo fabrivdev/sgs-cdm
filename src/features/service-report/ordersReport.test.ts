@@ -3,8 +3,8 @@ import { type OrderReportRow, prepareOrderReportRows, summarizeOrdersReport } fr
 
 const order = (os_numero: string, fecha_abierta_os: string | null, fields: Partial<OrderReportRow> = {}): OrderReportRow => ({
   os_numero, fecha_abierta_os, fecha_cierre_os: null, situacion_os: "Abierta", tipo_tiempo: null,
-  servicios_cantidad: null, km_cantidad: null, marca: "CLAAS", cliente_nombre: null, nro_chasis: null,
-  responsable: null, problema: null, ...fields,
+  servicios_cantidad: null, km_cantidad: null, marca: "CLAAS", cliente_nombre: null,
+  responsable: null, ...fields,
 });
 
 describe("Informe operativo de órdenes", () => {
@@ -26,7 +26,8 @@ describe("Informe operativo de órdenes", () => {
     expect(result.median).toBe(26);
     expect(result.p90).toBe(26);
     expect(result.dated).toBe(1);
-    expect(result.byBranch.find(row => row.name === "Katuete")?.bands[4]).toHaveLength(1);
+    expect(result.byBranch.find(row => row.name === "Santa Rita")?.closureBands).toEqual([0, 1, 0, 0, 0]);
+    expect(result.byBranch.find(row => row.name === "Katuete")).toMatchObject({ closed: 1, dated: 0 });
   });
 
   it("preserva la mezcla de horas sin volver a sumar el total y compara con el mismo día del año anterior", () => {
@@ -43,6 +44,7 @@ describe("Informe operativo de órdenes", () => {
     expect(result.months[0].hours.Cliente).toBe(0);
     expect(result.months[1].hours).toMatchObject({ Cliente: 8, Garantia: 4 });
     expect(result.recordedHours).toBe(12);
+    expect(result.hoursByType).toMatchObject({ Cliente: 8, Garantia: 4 });
     expect(result.recordedKm).toBe(25);
   });
 
@@ -60,5 +62,31 @@ describe("Informe operativo de órdenes", () => {
       .toEqual([[4, 1, 25], [2, 2, 100], [0, 0, null]]);
     expect(result.median).toBe(18);
     expect(result.p90).toBe(29);
+  });
+
+  it("recupera la sucursal del trabajo vinculado y diferencia los códigos de Dolphin", () => {
+    const rows = prepareOrderReportRows([
+      order("100001", "2026-01-01", { sucursal: "CENTRAL", dolphinBranch: "1", job: { sucursal: "Loma Plata" } }),
+      order("100002", "2026-01-01", { dolphinBranch: "02" }),
+      order("100003", "2026-01-01", { dolphinBranch: "7" }),
+      order("100004", "2026-01-01", { sucursal: "CENTRAL", dolphinBranch: "1" }),
+    ]);
+    expect(rows.map(row => row.branch)).toEqual(["Loma Plata", "Katuete", "Santa Rosa", "Sin sucursal"]);
+  });
+
+  it("cuenta cada OS una sola vez por responsable y separa el cierre del pendiente al corte", () => {
+    const rows = prepareOrderReportRows([
+      order("01-01", "2025-01-01", { responsable: "Pedro López" }),
+      order("01-02", "2026-01-01", { responsable: "Otro nombre", principales: ["ME0017 - Pedro López", "PEDRO LOPEZ", "Ana Díaz"],
+        situacion_os: "Cerrada", fecha_cierre_os: "2026-01-10" }),
+      order("01-03", "2026-01-02", { responsable: "Pedro López", situacion_os: "Cerrada", fecha_cierre_os: "2026-03-09" }),
+      order("01-04", "2026-01-03", { responsable: "Pedro López", situacion_os: "Anulada" }),
+      order("01-05", "2026-01-03", { responsable: "Ana Díaz", situacion_os: "Cerrada" }),
+    ]);
+    const result = summarizeOrdersReport(rows, 2026, 2);
+    expect(result.technicians).toEqual([
+      { name: "ANA DIAZ", opened: 2, previous: 0, closed: 1, pending: 0, median: 9 },
+      { name: "PEDRO LOPEZ", opened: 2, previous: 1, closed: 1, pending: 1, median: 9 },
+    ]);
   });
 });
