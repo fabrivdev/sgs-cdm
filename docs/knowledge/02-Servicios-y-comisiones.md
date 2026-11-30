@@ -2,7 +2,9 @@
 
 ## Informe
 
-`/servicios/informe` reúne Servicios y Atención de posventa. Usa el acceso gerencial de Órdenes de servicio. La pestaña financiera requiere el permiso de Ventas de Servicios. Cobertura consulta el parque activo según los permisos de Parque y Repuestos.
+`/servicios/informe` reúne Servicios, Órdenes y Atención de posventa. Usa el acceso gerencial de Órdenes de servicio. La pestaña financiera requiere el permiso de Ventas de Servicios. Cobertura consulta el parque activo según los permisos de Parque y Repuestos.
+
+Órdenes consulta las OS importadas con el permiso de la sección. Aperturas y cierres usan sus fechas respectivas. Los pendientes al corte incluyen órdenes abiertas y órdenes con un cierre registrado posterior al corte. Los plazos se calculan con pares de fechas válidos, con mediana y percentil 90 por sucursal. En cohortes de 7, 30 y 90 días se consideran solo órdenes con seguimiento suficiente y estado abierto o cierre fechado. El volumen anual compara el mismo corte de hasta seis años con registros. Horas y KM se toman de las OS cerradas con fecha, usando el desglose por tipo cuando existe. Sucursal y marca filtran los gráficos y su detalle.
 
 Los acumulados comparan los mismos meses. La facturación usa las RPC de Ventas y el trabajo interno anterior a julio de 2026 se suma al total como valorización de OS cerradas. La garantía valorizada figura aparte. Las horas de OS se agrupan por apertura y se desglosan con los totales importados por tipo cuando existen. Máquinas y clientes se cuentan una vez por acumulado. Clientes nuevos son los atendidos sin OS cerrada en el año anterior disponible. La cobertura mantiene el denominador de clientes con máquinas activas y aplica la unión de servicio y repuestos cuando ambos rubros están autorizados.
 

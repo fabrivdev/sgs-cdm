@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { loadUnifiedCoverage, unifiedCoverageProjection } from "@/lib/unifiedCoverage";
 import { cn } from "@/lib/utils";
 import { loadReportBilling, loadReportOrders, MIN_YEAR, MONTHS, summarizeReport, TIME_LABELS, TIME_TYPES, yearWindow } from "@/features/service-report/model";
+import { OrdersReportFilters, OrdersReportTab, useOrdersReportQuery } from "@/features/service-report/OrdersReportTab";
 
 const number = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 1 });
 const integer = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 0 });
@@ -209,12 +210,17 @@ export default function ServiceReport() {
   const canCover = hasSectionAccess("parque.maquinas");
   const canSeeParts = hasSectionAccess("repuestos.ventas");
   const [view, setView] = useState(canBill ? "servicios" : "posventa");
+  const [branch, setBranch] = useState("all");
+  const [brand, setBrand] = useState("all");
+  const activeView = !canBill && view === "servicios" ? "posventa" : view;
   const cutoffDay = year === now.year && month === now.month ? now.day : undefined;
   const dates = yearWindow(year, month, cutoffDay);
   const cutoff = "Ene–" + MONTHS[month - 1] + (cutoffDay && dates.to !== yearWindow(year, month).to ? " · al " + cutoffDay : "");
+  const operationalOrders = useOrdersReportQuery(user?.id, dates.to, activeView === "ordenes");
   const orders = useQuery({
     queryKey: ["servicios-informe-os", user?.id, dates.to],
     queryFn: ({ signal }) => loadReportOrders(yearWindow(Math.max(MIN_YEAR, year - 2)).from, dates.to, signal),
+    enabled: activeView !== "ordenes",
     staleTime: 60_000,
   });
   const billing = useQuery({
@@ -254,18 +260,26 @@ export default function ServiceReport() {
   const totalChange = change(current.total, previous.total);
   const machineChange = change(current.machines, previous.machines);
   const customerChange = change(current.customers, previous.customers);
-  const billingView = canBill ? view : "posventa";
-  return <Tabs value={billingView} onValueChange={setView} className="min-w-0">
+  return <Tabs value={activeView} onValueChange={setView} className="min-w-0">
     <PageShell>
       <PageHeader title="Informe" tabs={<TabsList aria-label="Vistas del informe de servicios">
         {canBill && <TabsTrigger value="servicios">Servicios</TabsTrigger>}
+        <TabsTrigger value="ordenes">Órdenes</TabsTrigger>
         <TabsTrigger value="posventa">Atención de posventa</TabsTrigger>
       </TabsList>} />
-      <FiltersBar mobileContext={year + " · " + cutoff}>
+      <FiltersBar mobileContext={year + " · " + cutoff}
+        activeCount={activeView === "ordenes" ? Number(branch !== "all") + Number(brand !== "all") : 0}
+        onClear={activeView === "ordenes" ? () => { setBranch("all"); setBrand("all"); } : undefined}>
         <FilterSelect label="Año" placeholder="Año" value={String(year)} options={years.map(y => ({ label: String(y), value: String(y) }))}
           onChange={value => { const selected = Number(value); setYear(selected); if (selected === lastYear) setMonth(m => Math.min(m, lastMonth)); }} />
         <FilterSelect label="Acumulado hasta" placeholder="Mes" value={String(month)} options={monthOptions} onChange={value => setMonth(Number(value))} />
+        {activeView === "ordenes" && <OrdersReportFilters rows={operationalOrders.data} branch={branch} brand={brand}
+          setBranch={setBranch} setBrand={setBrand} />}
       </FiltersBar>
+      <TabsContent value="ordenes" className="mt-0 space-y-3">
+        <OrdersReportTab key={[dates.to, branch, brand].join("|")} query={operationalOrders}
+          year={year} month={month} cutoffDay={cutoffDay} branch={branch} brand={brand} />
+      </TabsContent>
       {canBill && <TabsContent value="servicios" className="mt-0 space-y-3">
         {!orders.data || !billing.data ? <QueryState error={orders.isError || billing.isError} retry={() => { void orders.refetch(); void billing.refetch(); }} /> : <>
           <KpiStrip>
