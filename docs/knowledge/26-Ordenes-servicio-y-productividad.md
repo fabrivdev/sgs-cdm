@@ -1,5 +1,11 @@
 # Órdenes de servicio, productividad y cumplimiento
 
+## Formato TOTVS del 30/11/2026
+
+El importador admite ambos formatos. En el nuevo, `NROOS` y el código de `FILIAL` forman la misma clave de OS. `ESTADOOS` identifica el estado de la orden y `ESTADO` la condición del equipo. `CLIENTE`/`CODCLI` identifican al propietario y `CLIFAC`/`CODCLIFAC` al destinatario de la factura. La observación sirve como descripción de la OS y los productos quedan en el detalle agregado. El formato nuevo requiere la columna `TIPTEM`.
+
+Las horas usan las marcas de trabajo y recurren a `HORASTRA` cuando falta un intervalo válido. `HORASCOB` puede repetirse en los renglones del mismo ítem facturado y se conserva como evidencia del origen, sin sumarlo como trabajo ni como facturación de la OS. `CANTIDAD` y `VALTOT` aportan evidencia para conciliar con la factura. Los movimientos de terceros se clasifican por separado. Fuente de implementación: `src/lib/imports/newSystemXml.ts` y `src/lib/imports/persist.ts`.
+
 ## Aclaración vigente del 14/10/2026
 
 Fórmulas acordadas: productividad = trabajadas/disponibles; eficiencia = cobradas/trabajadas; rendimiento = cobradas/disponibles. Comparar magnitudes compatibles. El código usa servicios_cantidad como horas de OS; aún falta acreditar que represente trabajo real para el caso observado. No dar por correcta esa equivalencia ni sustituirla por horas-persona sin contrastar XML, jornadas, población y unidad. El caso 16 y 69,57% implica aritméticamente cerca de 23, pero ese 23 no fue consultado en base. No se implementó una corrección.

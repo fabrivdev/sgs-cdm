@@ -68,6 +68,12 @@ const quantityNumber = (row: Record<string, unknown>, candidates: string[]) => {
   return parseFlexibleQuantity(firstValue(row, candidates));
 };
 
+const updatedServiceOrderProductCodes = new Map([
+  ["SERVICIO DE MANO DE OBRA", "MA01"],
+  ["KILOMETRAJE", "KM01"],
+  ["SERVICIO DE TERCEROS", "SE01"],
+]);
+
 function buildRowId(...parts: Array<string | null | undefined>) {
   return parts.map((part) => normalizeStableKey(part)).join("|");
 }
@@ -218,41 +224,62 @@ export function mapOrdenesServicioSheet(
   sheet: SpreadsheetXmlSheet,
 ): CanonicalImportEnvelope<CanonicalServiceOrderRow> {
   const rows = sheet.rows.map((row, index) => {
-    const serviceOrderNumber = text(row, ["Nº OS", "NÂº OS", "NRO OS", "OS"]) || `os-${index + 1}`;
-    const sourceServiceOrderNumber = serviceOrderNumber;
-    const branchCode = text(row, ["Sucursal", "SUCURSAL", "FILIAL"]);
+    const updatedFormat = "NROOS" in row;
+    const rawOsNumber = text(row, ["NROOS", "Nº OS", "NÂº OS", "NRO OS", "OS"]);
+    const rawBranch = text(row, ["Sucursal", "SUCURSAL", "FILIAL"]);
+    const branchCode = updatedFormat
+      ? rawBranch?.match(/^([0-9]{1,2})(?:\s|-|$)/)?.[1]?.padStart(2, "0") ?? null
+      : rawBranch;
+    if (updatedFormat && (!rawOsNumber || !branchCode)) {
+      throw new Error(`Falta NROOS o FILIAL en el renglón ${index + 2} del XML de órdenes.`);
+    }
+    if (updatedFormat && !("TIPTEM" in row)) {
+      throw new Error("El XML de órdenes debe incluir la columna TIPTEM para conservar el tipo de tiempo.");
+    }
+    const sourceServiceOrderNumber = rawOsNumber || `os-${index + 1}`;
     const qualifiedServiceOrderNumber = branchCode
       ? `${branchCode.padStart(2, "0")}-${sourceServiceOrderNumber}`
       : sourceServiceOrderNumber;
     const timeTypeRaw = text(row, ["TIPTEM"]);
-    const productGroup = text(row, ["GRUPO"]);
+    const productGroup = text(row, ["GRUPO", "TIPO"]);
     const manufacturerCode = text(row, ["CODFAB"]);
-    const productCode = text(row, ["CODIGO"]);
     const productName = text(row, ["PRODUCTO"]);
+    const movement = text(row, ["MOVIMIENTO"]);
+    const thirdParty = updatedFormat && normalizeUpper(movement) === "SERVICIO TERCERO";
+    const serviceCode = updatedFormat
+      ? updatedServiceOrderProductCodes.get(normalizeUpper(productName))
+      : undefined;
+    const productCode = text(row, ["CODIGO", "CODPRO"]) ?? serviceCode ?? null;
+    const ownerName = updatedFormat ? displayText(row, ["CLIENTE"]) : text(row, ["Nombre"]);
     const auxiliaryTechnicians = Array.from(
-      new Set([text(row, ["TECAUX001"]), text(row, ["TECAUX002"])].filter((value): value is string => Boolean(value))),
+      new Set([text(row, ["TECAUX001", "TECAUX1"]), text(row, ["TECAUX002", "TECAUX2"])].filter((value): value is string => Boolean(value))),
     );
-    const lineType = inferCanonicalServiceOrderLineType({
+    const lineType = thirdParty ? "Otros" : inferCanonicalServiceOrderLineType({
       group: productGroup,
       productCode,
       manufacturerCode,
       description: productName,
     });
-    const quantity = quantityNumber(row, ["CANTIDAD", "CNTFAC"]);
+    const quantityField = lineType === "Servicio" ? "HORASTRA"
+      : lineType === "Kilometraje" ? "KILOMETROS"
+      : lineType === "Repuestos" ? "REPUESTOS" : "CANTIDAD";
+    const quantity = quantityNumber(row, updatedFormat ? [quantityField] : ["CANTIDAD", "CNTFAC"]);
     const lineTotal = number(row, ["TOTAL"]);
     const isLabor = [productCode, productName].some(value =>
       String(value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "") === "MA01");
     // PRECIO is the OS hourly tariff, not VALFAC (the billed service package).
     // Preserve every labor line before aggregation, including missing/zero rates.
-    const laborNumber = (key: string) => {
-      const value = firstValue(row, [key]);
+    const laborNumber = (...keys: string[]) => {
+      const value = firstValue(row, keys);
       return value !== null && /^[+-]?\d+(?:[.,]\d+)*$/.test(String(value).trim())
         ? parseFlexibleNumber(value) : null;
     };
-    const canonicalStartDate = normalizeDateLike(firstValue(row, ["Fch. Inicial"]));
-    const canonicalStartTime = text(row, ["Hora Inicial"]);
-    const canonicalEndDate = normalizeDateLike(firstValue(row, ["Fch. Final"]));
-    const canonicalEndTime = text(row, ["Hora Final"]);
+    const canonicalStartDate = normalizeDateLike(firstValue(row, ["Fch. Inicial"]))
+      ?? normalizeCompactDate(firstValue(row, ["FCHINI"]));
+    const canonicalStartTime = text(row, ["Hora Inicial", "HORINI"]);
+    const canonicalEndDate = normalizeDateLike(firstValue(row, ["Fch. Final"]))
+      ?? normalizeCompactDate(firstValue(row, ["FCHFIN"]));
+    const canonicalEndTime = text(row, ["Hora Final", "HORFIN"]);
     const workDuration = lineType === "Servicio"
       ? calculateCommissionDuration({
           startDate: canonicalStartDate,
@@ -262,8 +289,7 @@ export function mapOrdenesServicioSheet(
           reportedHours: quantity,
         })
       : null;
-    // El reloj es la fuente primaria. CANTIDAD queda como respaldo cuando
-    // las marcas estan incompletas o forman una duracion invalida.
+    // Si faltan marcas válidas, usar las horas trabajadas declaradas en la OS.
     const serviceHours = lineType === "Servicio"
       ? workDuration?.validHours ?? quantity
       : 0;
@@ -281,18 +307,19 @@ export function mapOrdenesServicioSheet(
       branchCode,
       serviceOrderNumber: qualifiedServiceOrderNumber,
       branch: normalizeXmlSucursal(firstValue(row, ["Sucursal", "SUCURSAL", "FILIAL"])),
-      status: normalizeXmlOsStatus(firstValue(row, ["ESTADO"])),
+      status: normalizeXmlOsStatus(firstValue(row, updatedFormat ? ["ESTADOOS"] : ["ESTADO"])),
       billingStatus: text(row, ["CNDPAG"]),
-      openDate: normalizeDateLike(firstValue(row, ["Fc Abiert OS"])),
+      openDate: normalizeDateLike(firstValue(row, ["Fc Abiert OS", "FCHAPER"]))
+        ?? normalizeCompactDate(firstValue(row, ["FCHAPER"])),
       closeDate: normalizeCompactDate(firstValue(row, ["FCHCIERRE"])),
       invoiceDate: null,
-      ownerCode: text(row, ["Propietario"]),
-      ownerName: text(row, ["Nombre"]),
-      billedClientCode: text(row, ["CLIFAC"]),
-      billedClientName: text(row, ["NOMCLI"]),
+      ownerCode: text(row, ["Propietario", "CODCLI"]),
+      ownerName,
+      billedClientCode: text(row, updatedFormat ? ["CODCLIFAC"] : ["CLIFAC"]),
+      billedClientName: updatedFormat ? displayText(row, ["CLIFAC"]) : text(row, ["NOMCLI"]),
       // "Chasis Inter" es el identificador interno del equipo en TOTVS.
       // Para el usuario necesitamos el chasis/serie real del vehiculo.
-      chassis: text(row, ["Chasis Vehic", "Chasis Inter"]),
+      chassis: text(row, ["Chasis Vehic", "CHASIS", "Chasis Inter"]),
       brand: normalizeXmlMarca(firstValue(row, ["MARCA"])) ?? "OTROS",
       group: productGroup,
       model: text(row, ["MODELO"]),
@@ -315,10 +342,19 @@ export function mapOrdenesServicioSheet(
       sparePartsValue: lineType === "Repuestos" ? lineTotal : 0,
       raw: {
         ...row,
-        canonical_internal_number: text(row, ["Nro. Interno"]),
+        canonical_internal_number: text(row, ["Nro. Interno", "NROINT"]),
+        ...(updatedFormat && {
+          // Las consultas de historial leen Nombre como propietario de la OS.
+          Nombre: ownerName,
+          canonical_product_code: productCode,
+          canonical_order_observation: displayText(row, ["OBSERVA"]),
+          canonical_machine_condition: text(row, ["ESTADO"]),
+          // HORASCOB repeats the billed item on each work interval. Preserve it as evidence.
+          canonical_invoice_item_billed_hours: isLabor ? laborNumber("HORASCOB") : null,
+        }),
         canonical_labor_unit_rate: isLabor ? laborNumber("PRECIO") : null,
-        canonical_labor_billed_amount: isLabor ? laborNumber("TOTFAC") : null,
-        canonical_labor_billed_quantity: isLabor ? laborNumber("CNTFAC") : null,
+        canonical_labor_billed_amount: isLabor ? laborNumber("TOTFAC", "VALTOT") : null,
+        canonical_labor_billed_quantity: isLabor ? laborNumber(updatedFormat ? "CANTIDAD" : "CNTFAC") : null,
         canonical_start_date: canonicalStartDate,
         canonical_start_time: canonicalStartTime,
         canonical_end_date: canonicalEndDate,
@@ -328,7 +364,7 @@ export function mapOrdenesServicioSheet(
         canonical_service_hours_source: serviceHoursSource,
         canonical_duration_status: workDuration?.status ?? null,
         canonical_duration_reasons: workDuration?.reasons ?? [],
-        canonical_parts_status: text(row, ["PIEZAS"]),
+        canonical_parts_status: text(row, ["PIEZAS", "MOVIMIENTO"]),
         canonical_origin: text(row, ["ORIGEN"]),
         canonical_auxiliary_technicians: auxiliaryTechnicians,
       },

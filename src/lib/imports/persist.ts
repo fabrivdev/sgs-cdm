@@ -527,13 +527,13 @@ const serviceOrderProductToken = (value: unknown) =>
 
 const isLaborParticipantRow = (row: ServiceOrderInsert) => {
   const raw = (row.raw_data ?? {}) as Record<string, unknown>;
-  return serviceOrderProductToken(raw.CODIGO) === "MA01"
+  return serviceOrderProductToken(raw.canonical_product_code ?? raw.CODIGO) === "MA01"
     || serviceOrderProductToken(raw.PRODUCTO) === "MA01";
 };
 
 const isInheritedParticipantRow = (row: ServiceOrderInsert) => {
   const raw = (row.raw_data ?? {}) as Record<string, unknown>;
-  const productCode = serviceOrderProductToken(raw.CODIGO);
+  const productCode = serviceOrderProductToken(raw.canonical_product_code ?? raw.CODIGO);
   const productName = serviceOrderProductToken(raw.PRODUCTO);
   return Number(row.km_cantidad ?? 0) !== 0
     || /^(?:KM|KM0*1)$/.test(productCode)
@@ -647,6 +647,10 @@ export function aggregateNewSystemServiceOrders(rows: ServiceOrderInsert[]) {
 
   for (const [osNumero, current] of byOs.entries()) {
     const sourceRows = sourceRowsByOs.get(osNumero) ?? [];
+    const observation = sourceRows.map(row => (row.raw_data as Record<string, unknown> | null)?.canonical_order_observation)
+      .find((value): value is string => typeof value === "string" && value.trim() !== "");
+    if (observation) current.problema = observation;
+
     const principals = Array.from(
       new Set(sourceRows.map((row) => cleanTechnician(row.responsable)).filter(Boolean)),
     );

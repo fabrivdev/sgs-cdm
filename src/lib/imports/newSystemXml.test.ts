@@ -68,6 +68,101 @@ const sheet = {
 };
 
 describe("importacion XML de ordenes de servicio", () => {
+  const updatedRow = {
+    FILIAL: "01 - Santa Rita",
+    NROOS: "00000021",
+    ESTADOOS: "Cerrada",
+    ESTADO: "USADO",
+    FCHAPER: "20261114",
+    FCHCIERRE: "20261115",
+    CHASIS: "CHASIS-1",
+    CODCLI: "000123",
+    CLIENTE: "Dueño del equipo",
+    CODCLIFAC: "000456",
+    CLIFAC: "Pagador",
+    TIPTEM: "IS - INTERNO SERVICIOS",
+    OBSERVA: "Revisión hidráulica",
+  };
+
+  it("importa el formato actualizado con el mismo número de OS, trabajo real y facturación separados", () => {
+    const { rows } = mapOrdenesServicioSheet("ordenes.xml", {
+      name: "Ordenes de Servicio",
+      headers: [],
+      rows: [
+        {
+          ...updatedRow,
+          TIPO: "TRACTOR",
+          MOVIMIENTO: "Servicio Finalizado",
+          PRODUCTO: "Servicio de mano de obra",
+          TECNICO: "Técnico principal",
+          TECAUX1: "Técnico auxiliar",
+          FCHINI: "20261114",
+          HORINI: "0800",
+          FCHFIN: "20261114",
+          HORFIN: "1030",
+          HORASTRA: "2.5",
+          HORASCOB: "27",
+          PRECIO: "50",
+          CANTIDAD: "3",
+          TOTAL: "125",
+          VALTOT: "150",
+        },
+        { ...updatedRow, MOVIMIENTO: "Kilometros", PRODUCTO: "Kilometraje", KILOMETROS: "12", TOTAL: "18" },
+        { ...updatedRow, MOVIMIENTO: "Servicio Tercero", PRODUCTO: "SE01", CANTIDAD: "2", TOTAL: "70" },
+        { ...updatedRow, MOVIMIENTO: "Piezas Devueltas", CODPRO: "REP123", REPUESTOS: "-1", TOTAL: "-20" },
+        { ...updatedRow, FILIAL: "02 - Katuete", ESTADOOS: "Abierta" },
+      ],
+    });
+
+    expect(rows[0]).toMatchObject({
+      serviceOrderNumber: "01-00000021",
+      branch: "Santa Rita",
+      status: "Cerrada",
+      openDate: "2026-11-14",
+      closeDate: "2026-11-15",
+      ownerCode: "000123",
+      ownerName: "Dueño del equipo",
+      billedClientCode: "000456",
+      billedClientName: "Pagador",
+      chassis: "CHASIS-1",
+      timeType: "Interno",
+      productCode: "MA01",
+      serviceHours: 2.5,
+      raw: {
+        Nombre: "Dueño del equipo",
+        canonical_machine_condition: "USADO",
+        canonical_service_hours_source: "RELOJ",
+        canonical_invoice_item_billed_hours: 27,
+        canonical_labor_billed_quantity: 3,
+        canonical_labor_billed_amount: 150,
+      },
+    });
+    expect(rows[0].auxiliaryTechnicians).toHaveLength(1);
+    expect(rows[3].quantity).toBe(-1);
+
+    const [santaRita, katuete] = aggregateNewSystemServiceOrders(rows.map(mapCanonicalOsToImportRow));
+    expect(santaRita).toMatchObject({
+      os_numero: "01-00000021",
+      problema: "Revisión hidráulica",
+      servicios_cantidad: 2.5,
+      servicios_valor: 125,
+      km_cantidad: 12,
+      kilometro_valor: 18,
+      terceros_valor: 70,
+      repuesto_valor: -20,
+    });
+    expect(katuete).toMatchObject({ os_numero: "02-00000021", situacion_os: "Abierta" });
+  });
+
+  it("avisa cuando el reporte actualizado omite la columna de tipo de tiempo", () => {
+    const { TIPTEM: _timeType, ...withoutTimeType } = updatedRow;
+    expect(() => mapOrdenesServicioSheet("ordenes.xml", {
+      name: "Ordenes de Servicio",
+      headers: [],
+      rows: [withoutTimeType],
+    })).toThrow("TIPTEM");
+  });
+
   it("usa sucursal como prefijo y reconoce el nuevo tipo Interno", () => {
     const result = mapOrdenesServicioSheet("ordenes.xml", sheet);
 
