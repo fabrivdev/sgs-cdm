@@ -4,7 +4,7 @@ import { type OrderReportRow, prepareOrderReportRows, summarizeOrdersReport } fr
 const order = (os_numero: string, fecha_abierta_os: string | null, fields: Partial<OrderReportRow> = {}): OrderReportRow => ({
   os_numero, fecha_abierta_os, fecha_cierre_os: null, situacion_os: "Abierta", tipo_tiempo: null,
   servicios_cantidad: null, km_cantidad: null, marca: "CLAAS", cliente_nombre: null,
-  responsable: null, ...fields,
+  nro_chasis: null, problema: null, ...fields,
 });
 
 describe("Informe operativo de órdenes", () => {
@@ -22,12 +22,13 @@ describe("Informe operativo de órdenes", () => {
     expect(result.closures.map(row => row.id)).toEqual(["01-00000001", "02-00000006"]);
     expect(result.admissions.map(row => row.id)).toEqual(["01-00000002", "02-00000003", "02-00000004"]);
     expect(result.pending.map(row => row.id)).toEqual(["02-00000005", "01-00000002"]);
-    expect(result.undatedClosures).toBe(1);
     expect(result.median).toBe(26);
     expect(result.p90).toBe(26);
     expect(result.dated).toBe(1);
     expect(result.byBranch.find(row => row.name === "Santa Rita")?.closureBands).toEqual([0, 1, 0, 0, 0]);
-    expect(result.byBranch.find(row => row.name === "Katuete")).toMatchObject({ closed: 1, dated: 0 });
+    expect(result.byBranch.find(row => row.name === "Katuete")).toMatchObject({ dated: 0, opened: 1, closureShare: 0 });
+    expect(result.byBranch.find(row => row.name === "Loma Plata")).toMatchObject({ dated: 0, opened: 0, closureShare: null });
+    expect(result.byBranch).toHaveLength(6);
   });
 
   it("preserva la mezcla de horas sin volver a sumar el total y compara con el mismo día del año anterior", () => {
@@ -40,7 +41,6 @@ describe("Informe operativo de órdenes", () => {
     const result = summarizeOrdersReport(rows, 2026, 2, 15);
     expect(result.previousAdmissions.map(row => row.id)).toEqual(["01-001"]);
     expect(result.previousClosuresObserved).toBe(false);
-    expect(result.history[0]).toEqual({ year: 2025, opened: 1, closed: null });
     expect(result.months[0].hours.Cliente).toBe(0);
     expect(result.months[1].hours).toMatchObject({ Cliente: 8, Garantia: 4 });
     expect(result.recordedHours).toBe(12);
@@ -48,7 +48,7 @@ describe("Informe operativo de órdenes", () => {
     expect(result.recordedKm).toBe(25);
   });
 
-  it("usa denominadores maduros por ventana y mantiene aparte los cierres de fecha desconocida", () => {
+  it("calcula la tasa de cierre sobre las aperturas válidas al corte y mantiene separado el plazo", () => {
     const rows = prepareOrderReportRows([
       order("01-01", "2026-01-01", { situacion_os: "Cerrada", fecha_cierre_os: "2026-01-08" }),
       order("01-02", "2026-01-03", { situacion_os: "Cerrada", fecha_cierre_os: "2026-02-01" }),
@@ -58,8 +58,8 @@ describe("Informe operativo de órdenes", () => {
       order("01-06", "2026-01-09", { situacion_os: "Cancelada" }),
     ]);
     const result = summarizeOrdersReport(rows, 2026, 2, 6);
-    expect(result.months[0].cohort.map(({ count, resolved, percent }) => [count, resolved.length, percent]))
-      .toEqual([[4, 1, 25], [2, 2, 100], [0, 0, null]]);
+    expect(result.byBranch.find(row => row.name === "Santa Rita"))
+      .toMatchObject({ closedAtCutoff: 2, opened: 5, closureShare: 40, dated: 2 });
     expect(result.median).toBe(18);
     expect(result.p90).toBe(29);
   });
@@ -74,19 +74,37 @@ describe("Informe operativo de órdenes", () => {
     expect(rows.map(row => row.branch)).toEqual(["Loma Plata", "Katuete", "Santa Rosa", "Sin sucursal"]);
   });
 
-  it("cuenta cada OS una sola vez por responsable y separa el cierre del pendiente al corte", () => {
+  it("mide una vez por chasis el regreso en 90 días incluso cuando la nueva OS se registra en otra sucursal", () => {
     const rows = prepareOrderReportRows([
-      order("01-01", "2025-01-01", { responsable: "Pedro López" }),
-      order("01-02", "2026-01-01", { responsable: "Otro nombre", principales: ["ME0017 - Pedro López", "PEDRO LOPEZ", "Ana Díaz"],
+      order("01-01", "2026-01-01", { nro_chasis: "AX-10001", canonical_model: "AXION 870",
         situacion_os: "Cerrada", fecha_cierre_os: "2026-01-10" }),
-      order("01-03", "2026-01-02", { responsable: "Pedro López", situacion_os: "Cerrada", fecha_cierre_os: "2026-03-09" }),
-      order("01-04", "2026-01-03", { responsable: "Pedro López", situacion_os: "Anulada" }),
-      order("01-05", "2026-01-03", { responsable: "Ana Díaz", situacion_os: "Cerrada" }),
+      order("02-01", "2026-04-10", { nro_chasis: "AX10001", canonical_model: "AXION 870" }),
+      order("01-02", "2026-04-15", { nro_chasis: "AX10001", canonical_model: "AXION 870",
+        situacion_os: "Cerrada", fecha_cierre_os: "2026-04-18" }),
+      order("01-03", "2026-01-02", { nro_chasis: "AX10002", canonical_model: "AXION 950",
+        situacion_os: "Cerrada", fecha_cierre_os: "2026-01-10" }),
+      order("02-02", "2026-02-02", { nro_chasis: "AX10002", problema: "Pre-entrega" }),
+      order("02-03", "2026-03-01", { nro_chasis: "AX10002", situacion_os: "Anulada" }),
+      order("01-04", "2026-06-01", { nro_chasis: "AX10003", canonical_model: "AXION 950",
+        situacion_os: "Cerrada", fecha_cierre_os: "2026-06-10" }),
+      order("02-04", "2026-06-30"),
     ]);
-    const result = summarizeOrdersReport(rows, 2026, 2);
-    expect(result.technicians).toEqual([
-      { name: "ANA DIAZ", opened: 2, previous: 0, closed: 1, pending: 0, median: 9 },
-      { name: "PEDRO LOPEZ", opened: 2, previous: 1, closed: 1, pending: 1, median: 9 },
+    const result = summarizeOrdersReport(rows.filter(row => row.branch === "Santa Rita"), 2026, 6, undefined, rows);
+    expect(result.returns).toEqual([{ name: "AXION", total: 2, returned: 1, share: 50 }]);
+  });
+
+  it("compara horas y chasis distintos por cliente externo sobre el total del período", () => {
+    const closed = { situacion_os: "Cerrada", fecha_cierre_os: "2026-01-30" };
+    const rows = prepareOrderReportRows([
+      order("01-01", "2026-01-01", { ...closed, nro_chasis: "LX10001", owner: "Agro SA - Santa Rita", servicios_cantidad: 60 }),
+      order("01-02", "2026-01-02", { ...closed, nro_chasis: "LX-10001", owner: "AGRO S.A.", servicios_cantidad: 20 }),
+      order("01-03", "2026-01-03", { ...closed, nro_chasis: "LX10002", owner: "Rural", servicios_cantidad: 20 }),
+      order("01-04", "2026-01-04", { ...closed, nro_chasis: "LX10003", owner: "Campos del Mañana", servicios_cantidad: 500 }),
+      order("01-05", "2026-01-05", { ...closed, nro_chasis: "LX10004", cliente_nombre: "Pagador", payer: "P22", servicios_cantidad: 300 }),
+    ]);
+    expect(summarizeOrdersReport(rows, 2026, 1).customers).toEqual([
+      { name: "Agro SA", hours: 80, machines: 1, hoursShare: 80, machineShare: 50 },
+      { name: "Rural", hours: 20, machines: 1, hoursShare: 20, machineShare: 50 },
     ]);
   });
 });

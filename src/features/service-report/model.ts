@@ -93,15 +93,19 @@ function timeType(value: string | null): TimeType {
 
 function customerName(order: ReportOrder) {
   const raw = record(order.raw_data);
-  const name = canonicalClientName(text(raw.Nombre) || (raw.CLIFAC == null ? order.cliente_nombre : null));
+  return normalizeReportCustomerName(text(raw.Nombre) || (raw.CLIFAC == null ? order.cliente_nombre : null));
+}
+
+export function normalizeReportCustomerName(value: string | null) {
+  const name = canonicalClientName(value);
   return normal(name).replace(/[^A-Z0-9]+/g, " ").trim().replace(/ (SOCIEDAD ANONIMA|S A|SA|S R L|SRL|E A S|EAS)$/, "");
 }
 
-function customerKey(name: string) {
+export function customerKey(name: string) {
   return /^(CAMPOS DEL MANANA|CDM|SIN CLIENTE|CLIENTE GENERICO|VARIOS)$/.test(name) ? "" : name;
 }
 
-function serial(value: string | null) {
+export function reportChassisKey(value: string | null) {
   const key = normal(value ?? "").replace(/[^A-Z0-9]/g, "");
   return key.length >= 5 && (key.match(/\d/g)?.length ?? 0) >= 3 && !/^(0+|1+|9+|12345(?:67890?)?)$/.test(key) ? key : "";
 }
@@ -132,7 +136,7 @@ export function summarizeReport(orders: ReportOrder[], billing: ReportBilling | 
     .map(order => {
       const day = order.fecha_abierta_os!.slice(0, 10);
       const owner = customerName(order);
-      return { order, day, customer: customerKey(owner), machine: serial(order.nro_chasis), items: buckets(order, day < NEW_SYSTEM_START, owner) };
+      return { order, day, customer: customerKey(owner), machine: reportChassisKey(order.nro_chasis), items: buckets(order, day < NEW_SYSTEM_START, owner) };
     }).sort((a, b) => a.day.localeCompare(b.day));
   const principals = new Set(closed.flatMap(row => principalNames(row.order)));
   const aliases = new Map([...principals].map(name => {

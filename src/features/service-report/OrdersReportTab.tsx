@@ -7,7 +7,7 @@ import { KpiItem, KpiStrip, Panel, SectionHeader } from "@/components/layout/App
 import { cn } from "@/lib/utils";
 import { TIME_LABELS, TIME_TYPES } from "./model";
 import {
-  AGE_BANDS, CLOSURE_WINDOWS, type PreparedOrder, loadOrdersReport, prepareOrderReportRows, summarizeOrdersReport,
+  AGE_BANDS, type PreparedOrder, loadOrdersReport, prepareOrderReportRows, summarizeOrdersReport,
 } from "./ordersReport";
 
 const integer = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 0 });
@@ -31,6 +31,7 @@ const variation = (current: number, prior: number, observed: boolean) =>
   observed ? difference(current, prior) + " vs. año anterior" : undefined;
 const dayCount = (value: number | null) => value === null ? "—" : decimal.format(value) + " d";
 const displayedCount = (value: number) => value ? integer.format(value) : "—";
+const percent = (value: number | null) => value === null ? "—" : decimal.format(value) + " %";
 const dataOptions = (values: string[], label: string) =>
   [{ value: all, label }, ...Array.from(new Set(values)).sort((a, b) => a.localeCompare(b, "es"))
     .map(value => ({ value, label: value }))];
@@ -68,18 +69,18 @@ function OrderVolume({ data, year }: { data: Dashboard; year: number }) {
   </Panel>;
 }
 
-function ClosureMatrix({ data }: { data: Dashboard }) {
-  const rows = data.byBranch.filter(branch => branch.closed);
+function ClosureMatrix({ data, branch }: { data: Dashboard; branch: string }) {
+  const rows = data.byBranch.filter(row => branch === all || row.name === branch);
   const max = Math.max(1, ...rows.flatMap(row => row.closureBands));
   return <Panel className={card}>
     <SectionHeader title="Plazos de cierre por sucursal" />
-    {rows.length ? <div className={tableScroll}>
+    <div className={tableScroll}>
       <table className="w-full min-w-[390px] text-center text-xs tabular-nums">
         <thead className={tableHeader}><tr>
           <th scope="col" className="px-2 py-2 text-left">Sucursal</th>
           {AGE_BANDS.map(band => <th key={band.label} scope="col" className="px-1">{band.label}</th>)}
-          <th scope="col" className="whitespace-nowrap px-2">Sin plazo</th>
-          <th scope="col" className="px-2">Total</th>
+          <th scope="col" className="whitespace-nowrap px-2">Con plazo</th>
+          <th scope="col" className="whitespace-nowrap px-2" title="Órdenes ingresadas en el período con cierre registrado al corte, sobre las ingresadas sin anular ni cancelar">% cierre</th>
         </tr></thead>
         <tbody>{rows.map(row => <tr key={row.name} className="border-b last:border-0">
           <th scope="row" className="whitespace-nowrap px-2 py-1.5 text-left font-medium">{row.name}</th>
@@ -91,11 +92,11 @@ function ClosureMatrix({ data }: { data: Dashboard }) {
               {displayedCount(count)}
             </span>
           </td>)}
-          <td className="px-2 text-muted-foreground">{displayedCount(row.closed - row.dated)}</td>
-          <td className="px-2 font-semibold">{integer.format(row.closed)}</td>
+          <td className="px-2 font-semibold">{integer.format(row.dated)}</td>
+          <td className="px-2 font-semibold" title={row.opened ? row.closedAtCutoff + " cierres de " + row.opened + " ingresadas" : undefined}>{percent(row.closureShare)}</td>
         </tr>)}</tbody>
       </table>
-    </div> : <p className="py-8 text-center text-sm text-muted-foreground">Sin cierres registrados en el período.</p>}
+    </div>
   </Panel>;
 }
 
@@ -124,79 +125,6 @@ function Workload({ data }: { data: Dashboard }) {
     </p>}
   </Panel>;
 }
-
-function BranchComparison({ data }: { data: Dashboard }) {
-  const rows = data.byBranch.filter(row => row.opened || row.closed);
-  return <Panel className={card}>
-    <SectionHeader title="Actividad y tiempos de cierre por sucursal" />
-    <div className={tableScroll}>
-      <table className="w-full min-w-[440px] text-xs tabular-nums">
-        <thead className={tableHeader}><tr>
-          <th scope="col" className="px-2 py-2 text-left">Sucursal</th>
-          {["Ingresadas", "Cerradas", "Con plazo", "Mediana", "90 % en"].map(label => <th key={label} scope="col" className="px-2 text-right">{label}</th>)}
-        </tr></thead>
-        <tbody>{rows.map(row => <tr key={row.name} className="border-b last:border-0">
-          <th scope="row" className="whitespace-nowrap px-2 py-2 text-left font-medium">{row.name}</th>
-          <td className="px-2 text-right">{integer.format(row.opened)}</td>
-          <td className="px-2 text-right">{integer.format(row.closed)}</td>
-          <td className="px-2 text-right text-muted-foreground">{integer.format(row.dated)}</td>
-          <td className="px-2 text-right font-medium">{dayCount(row.median)}</td>
-          <td className="px-2 text-right font-semibold">{dayCount(row.p90)}</td>
-        </tr>)}</tbody>
-      </table>
-    </div>
-    {!rows.length && <p className="py-7 text-center text-sm text-muted-foreground">Sin actividad en el período.</p>}
-    {!!data.undatedClosures && <p className="mt-2 border-t pt-2 text-xs text-muted-foreground">
-      {integer.format(data.undatedClosures)} OS ingresadas en el período figuran cerradas sin fecha válida de cierre
-    </p>}
-  </Panel>;
-}
-
-function AnnualOrders({ data }: { data: Dashboard }) {
-  return <Panel className={card}>
-    <SectionHeader title="Evolución anual al mismo corte" />
-    {data.history.length ? <div className={chartClass} role="img" aria-label="Órdenes ingresadas y cerradas por año al mismo corte">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data.history} margin={{ top: 10, right: 4, left: 0, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke={grid} />
-          <XAxis dataKey="year" tick={tick} tickLine={false} axisLine={false} />
-          <YAxis width={45} tick={tick} tickLine={false} axisLine={false} allowDecimals={false} />
-          <Tooltip contentStyle={tooltip} cursor={hover} formatter={value => integer.format(Number(value))} />
-          <Legend wrapperStyle={legend} />
-          <Bar dataKey="opened" name="Ingresadas" fill={primary} maxBarSize={34} isAnimationActive={false} radius={[3, 3, 0, 0]} />
-          <Bar dataKey="closed" name="Cerradas" fill={slate} maxBarSize={34} isAnimationActive={false} radius={[3, 3, 0, 0]} />
-        </BarChart>
-      </ResponsiveContainer>
-    </div> : <p className="py-8 text-center text-sm text-muted-foreground">Sin años con actividad registrada.</p>}
-  </Panel>;
-}
-
-function ClosureCohorts({ data }: { data: Dashboard }) {
-  return <Panel className={card}>
-    <SectionHeader title="Cierre en 7, 30 y 90 días desde la apertura" />
-    <div className={tableScroll}>
-      <table className="w-full min-w-[310px] text-center text-xs tabular-nums">
-        <thead className={tableHeader}><tr>
-          <th scope="col" className="px-2 py-2 text-left">Mes de apertura</th>
-          {CLOSURE_WINDOWS.map(days => <th key={days} scope="col" className="px-1">≤ {days} d</th>)}
-        </tr></thead>
-        <tbody>{data.months.filter(month => month.opened.length > 0).map(month => <tr key={month.name} className="border-b last:border-0">
-          <th scope="row" className="px-2 py-1 text-left font-medium">{month.name}</th>
-          {month.cohort.map((cell, index) => <td key={CLOSURE_WINDOWS[index]} className="px-1 py-1">
-            {cell.percent === null ? <span className="text-muted-foreground">—</span> : <span
-              className="flex w-full items-center justify-center gap-2 rounded px-1 py-1.5"
-              style={{ backgroundColor: "hsl(var(--primary) / " + (0.05 + cell.percent / 100 * 0.24) + ")" }}>
-              <span className="font-semibold">{decimal.format(cell.percent)} %</span>
-              <span className="text-[10px] text-muted-foreground">{cell.resolved.length}/{cell.count}</span>
-            </span>}
-          </td>)}
-        </tr>)}</tbody>
-      </table>
-    </div>
-    {!data.admissions.length && <p className="py-7 text-center text-sm text-muted-foreground">Sin aperturas en el período.</p>}
-  </Panel>;
-}
-
 
 function TimeTypeMix({ data }: { data: Dashboard }) {
   const slices = TIME_TYPES.map((type, index) => ({
@@ -232,33 +160,57 @@ function TimeTypeMix({ data }: { data: Dashboard }) {
   </Panel>;
 }
 
-function TechnicianRanking({ data, year }: { data: Dashboard; year: number }) {
-  const max = Math.max(1, ...data.technicians.map(row => row.opened));
+
+function EquipmentReturns({ data }: { data: Dashboard }) {
   return <Panel className={card}>
-    <SectionHeader title="Órdenes por técnico responsable" />
-    {data.technicians.length ? <div className={tableScroll}>
-      <table className="w-full min-w-[510px] text-xs tabular-nums">
+    <SectionHeader title="Máquinas que vuelven a requerir servicio en 90 días" />
+    {data.returns.length ? <div className={tableScroll}>
+      <table className="w-full min-w-[290px] text-xs tabular-nums">
         <thead className={tableHeader}><tr>
-          <th scope="col" className="px-2 py-2 text-left">Técnico</th>
-          {["Asignadas", ...(data.previousObserved ? ["Δ " + (year - 1)] : []), "Cerradas", "Pendientes", "Mediana"].map(label =>
-            <th key={label} scope="col" className="whitespace-nowrap px-2 text-right">{label}</th>)}
+          <th scope="col" className="px-2 py-2 text-left">Familia</th>
+          <th scope="col" className="w-[44%] px-2 text-left">Volvieron</th>
+          <th scope="col" className="whitespace-nowrap px-2 text-right">Máquinas</th>
         </tr></thead>
-        <tbody>{data.technicians.map(row => <tr key={row.name} className="border-b last:border-0">
+        <tbody>{data.returns.map(row => <tr key={row.name} className="border-b last:border-0">
           <th scope="row" className="px-2 py-2 text-left font-medium">{row.name}</th>
-          <td className="px-2 text-right font-semibold">
-            <span className="inline-flex items-center gap-2">
-              <span aria-hidden className="hidden h-1.5 w-12 overflow-hidden rounded-full bg-muted sm:block">
-                <span className="block h-full rounded-full bg-primary" style={{ width: row.opened / max * 100 + "%" }} />
-              </span>{integer.format(row.opened)}
-            </span>
+          <td className="px-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_3.5rem] items-center gap-2">
+              <span aria-hidden className="h-2 overflow-hidden rounded-full bg-muted">
+                <span className="block h-full rounded-full bg-primary" style={{ width: row.share + "%" }} />
+              </span>
+              <span className="text-right font-semibold">{percent(row.share)}</span>
+            </div>
           </td>
-          {data.previousObserved && <td className="px-2 text-right text-muted-foreground">{difference(row.opened, row.previous)}</td>}
-          <td className="px-2 text-right">{integer.format(row.closed)}</td>
-          <td className="px-2 text-right">{integer.format(row.pending)}</td>
-          <td className="px-2 text-right">{dayCount(row.median)}</td>
+          <td className="whitespace-nowrap px-2 text-right text-muted-foreground">{integer.format(row.returned)} de {integer.format(row.total)}</td>
         </tr>)}</tbody>
       </table>
-    </div> : <p className="py-8 text-center text-sm text-muted-foreground">Sin órdenes con técnico responsable informado.</p>}
+    </div> : <p className="py-8 text-center text-sm text-muted-foreground">Sin máquinas con 90 días de seguimiento en el período.</p>}
+  </Panel>;
+}
+
+function CustomerConcentration({ data }: { data: Dashboard }) {
+  const max = Math.max(1, ...data.customers.flatMap(row => [row.hoursShare, row.machineShare]));
+  return <Panel className={card}>
+    <SectionHeader title="Concentración de la atención por cliente" />
+    {data.customers.length ? <>
+      <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span><i aria-hidden className="mr-1 inline-block size-2.5 rounded-sm" style={{ background: primary }} />% horas</span>
+        <span><i aria-hidden className="mr-1 inline-block size-2.5 rounded-sm" style={{ background: slate }} />% máquinas</span>
+      </div>
+      <ol className={cn(tableScroll, "space-y-1.5 text-xs tabular-nums")}>
+        {data.customers.map(row => <li key={row.name} className="grid grid-cols-[minmax(72px,1fr)_minmax(0,1.1fr)_5.8rem] items-center gap-2 border-b pb-1.5 last:border-0">
+          <span title={row.name} className="truncate font-medium">{row.name}</span>
+          <span aria-hidden className="grid gap-1">
+            <span className="block h-1.5 rounded-sm" style={{ width: row.hoursShare / max * 100 + "%", background: primary }} />
+            <span className="block h-1.5 rounded-sm" style={{ width: row.machineShare / max * 100 + "%", background: slate }} />
+          </span>
+          <span className="grid grid-cols-2 gap-1 text-right font-medium">
+            <span><span className="sr-only">Horas </span>{percent(row.hoursShare)}</span>
+            <span className="text-muted-foreground"><span className="sr-only">Máquinas </span>{percent(row.machineShare)}</span>
+          </span>
+        </li>)}
+      </ol>
+    </> : <p className="py-8 text-center text-sm text-muted-foreground">Sin horas con cliente y chasis identificados en el período.</p>}
   </Panel>;
 }
 
@@ -285,14 +237,11 @@ export function OrdersReportTab({ query, year, month, cutoffDay, branch, brand }
   { query: ReturnType<typeof useOrdersReportQuery>; year: number; month: number; cutoffDay?: number; branch: string; brand: string }) {
   const filtered = useMemo(() => (query.data ?? []).filter(row =>
     (branch === all || row.branch === branch) && (brand === all || row.brand === brand)), [query.data, branch, brand]);
-  const data = useMemo(() => summarizeOrdersReport(filtered, year, month, cutoffDay), [filtered, year, month, cutoffDay]);
+  const data = useMemo(() => summarizeOrdersReport(filtered, year, month, cutoffDay, query.data), [filtered, year, month, cutoffDay, query.data]);
   if (!query.data) return <Panel className="flex flex-col items-center gap-2 py-8 text-center text-sm">
     {query.isError ? <p role="alert">No se pudieron cargar las órdenes del informe.</p>
       : <p role="status" className="text-muted-foreground">Cargando órdenes…</p>}
   </Panel>;
-  if (!data.admissions.length && !data.closures.length && !data.pending.length && !data.history.length) {
-    return <Panel><p className="py-6 text-center text-sm text-muted-foreground">Sin órdenes para estos filtros.</p></Panel>;
-  }
   return <>
     <KpiStrip>
       <KpiItem label="Ingresadas" value={integer.format(data.admissions.length)} icon={<ClipboardList />}
@@ -306,13 +255,11 @@ export function OrdersReportTab({ query, year, month, cutoffDay, branch, brand }
     </KpiStrip>
     <div className="grid min-w-0 gap-3 xl:auto-rows-[392px] xl:grid-cols-2">
       <OrderVolume data={data} year={year} />
-      <ClosureMatrix data={data} />
+      <ClosureMatrix data={data} branch={branch} />
       <TimeTypeMix data={data} />
       <Workload data={data} />
-      <TechnicianRanking data={data} year={year} />
-      <BranchComparison data={data} />
-      <ClosureCohorts data={data} />
-      <AnnualOrders data={data} />
+      <EquipmentReturns data={data} />
+      <CustomerConcentration data={data} />
     </div>
   </>;
 }
