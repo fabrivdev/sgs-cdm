@@ -6,6 +6,8 @@ Contexto verificado localmente el 2026-09-30 contra 17 exports XML de TOTVS. Est
 
 El selector reconoce OS, facturación de ventas, productos, stock de repuestos, stock de máquinas, maquinarias como respaldo de chasis, clientes, pedidos/solicitudes de compra, pedidos de venta, despacho de importaciones, Kardex analítico y sintético, facturas de compra, proveedores y transferencias entre sucursales en tránsito. Los nombres con sufijo `_original` son respaldo y se ignoran; el Kardex anterior sin ese sufijo se conserva porque aporta cobertura de junio.
 
+El error `DELETE requires a WHERE clause` en `service-orders.persist` proviene de la reconstrucción del índice de facturas del Parque disparada por el lote de OS. La migración `20261130120000_fix_service_order_billing_index_refresh.sql` actualiza el índice por clave, elimina atribuciones obsoletas y conserva la regla de un único propietario. Cuentas por cobrar se confirma antes, en una etapa independiente. Después de aplicar el SQL, se puede reintentar con los mismos archivos. El importador reutiliza el corte idéntico de Cuentas por cobrar y actualiza las OS por su número completo.
+
 ## Reglas conservadoras
 
 - Kardex analítico usa `TABLA + RECNO`. Dos archivos reales comparten 10.457 claves y contradicen 4.063: 3.998 solo en costos y 65 en campos no monetarios. El lote completo se bloquea; nunca se prefiere el archivo más nuevo por fecha.
