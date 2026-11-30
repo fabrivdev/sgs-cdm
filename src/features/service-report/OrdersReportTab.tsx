@@ -25,7 +25,10 @@ const card = "flex h-full min-h-0 flex-col overflow-hidden";
 const tableScroll = "mt-2 min-h-0 overflow-auto";
 const tableHeader = "sticky top-0 z-[1] bg-muted text-muted-foreground";
 const all = "all";
+const difference = (current: number, previous: number) => (current > previous ? "+" : "") + integer.format(current - previous);
 const legend = { fontSize: 12, paddingTop: 8 };
+const variation = (current: number, prior: number, observed: boolean) =>
+  observed ? difference(current, prior) + " vs. año anterior" : undefined;
 const dayCount = (value: number | null) => value === null ? "—" : decimal.format(value) + " d";
 const displayedCount = (value: number) => value ? integer.format(value) : "—";
 const percent = (value: number | null) => value === null ? "—" : decimal.format(value) + " %";
@@ -41,69 +44,6 @@ const hoursControl = "rounded hover:bg-primary/10 focus-visible:outline-none foc
 const isSelected = (current: HoursScope | null, candidate: HoursScope) =>
   current?.kind === candidate.kind && current.key === candidate.key;
 const closureScopeKey = (branch: string, band: number) => branch + "|" + band;
-const durationColors = ["#648a47", "#8da553", "#bb9b50", "#c87948", "#ba5b55"];
-
-function KpiComparison({ year, current, previous, unit = "", lowerIsBetter = false }: {
-  year: number; current: number | null; previous: number | null; unit?: string; lowerIsBetter?: boolean;
-}) {
-  if (previous === null || current === null) return <span>Sin dato comparable de {year - 1}</span>;
-  const change = current - previous;
-  const changePercent = previous > 0 ? change / previous * 100 : null;
-  const signed = (value: number) => (value > 0 ? "+" : "") + decimal.format(value);
-  const direction = lowerIsBetter ? -change : change;
-  return <span className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
-    <span>{decimal.format(previous)}{unit} en {year - 1}</span>
-    <span className={cn("whitespace-nowrap font-semibold",
-      direction > 0 && "text-emerald-700 dark:text-emerald-400", direction < 0 && "text-destructive")}>
-      {signed(change)}{unit}{changePercent === null ? "" : " · " + signed(changePercent) + " %"}
-    </span>
-  </span>;
-}
-
-function ClosureDurationBar({ counts, total }: { counts: number[]; total: number }) {
-  if (!total) return null;
-  const segments = AGE_BANDS.map((band, index) => ({
-    label: band.label, color: durationColors[index], share: counts[index] / total * 100,
-  }));
-  return <div className="mt-1 space-y-0.5" role="img"
-    aria-label={"Distribución de cierres por plazo. " + segments.map(segment => segment.label + ": " + percent(segment.share)).join(", ")}>
-    <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted">
-      {segments.filter(segment => segment.share > 0).map(segment => <span key={segment.label}
-        title={segment.label + " · " + percent(segment.share)}
-        style={{ width: segment.share + "%", backgroundColor: segment.color }} />)}
-    </div>
-    <div className="flex flex-wrap justify-between gap-x-1 text-[9px] leading-3 tabular-nums" aria-hidden="true">
-      {segments.map(segment => <span key={segment.label} className="whitespace-nowrap">
-        <i className="mr-0.5 inline-block size-1.5 rounded-full" style={{ backgroundColor: segment.color }} />
-        {segment.label.replace(" d", "")}
-      </span>)}
-    </div>
-  </div>;
-}
-
-function OrdersKpis({ data, year }: { data: Dashboard; year: number }) {
-  return <KpiStrip>
-    <KpiItem label="Ingresadas" value={integer.format(data.admissions.length)} icon={<ClipboardList />} detailClassName=""
-      detail={<KpiComparison year={year} current={data.admissions.length} previous={data.previousObserved ? data.previousAdmissions.length : null} />} />
-    <KpiItem label="Cerradas" value={integer.format(data.closures.length)} icon={<ClipboardCheck />} detailClassName=""
-      detail={<>
-        {data.closedShare !== null && <p><strong className="font-semibold text-foreground">{percent(data.closedShare)}</strong> de las ingresadas cerró al corte</p>}
-        <KpiComparison year={year} current={data.closures.length} previous={data.previousClosuresObserved ? data.previousClosures.length : null} />
-      </>} />
-    <KpiItem label="Pendientes al corte" value={integer.format(data.pending.length)} icon={<CalendarClock />} detailClassName=""
-      detail={<>
-        {data.pendingShare !== null && <p><strong className="font-semibold text-foreground">{percent(data.pendingShare)}</strong> de las ingresadas sigue pendiente</p>}
-        <p>{integer.format(data.pending.filter(row => row.days > 30).length)} con más de 30 días</p>
-        {data.previousBacklog !== null && <KpiComparison year={year} current={data.pending.length} previous={data.previousBacklog} lowerIsBetter />}
-      </>} />
-    <KpiItem label="Mediana de cierre" value={dayCount(data.median)} icon={<Timer />} detailClassName=""
-      detail={<>
-        {data.p90 !== null && <p>90 % en {dayCount(data.p90)} o menos</p>}
-        {data.previousMedian !== null && <KpiComparison year={year} current={data.median} previous={data.previousMedian} unit=" d" lowerIsBetter />}
-        <ClosureDurationBar counts={data.durationBands} total={data.dated} />
-      </>} />
-  </KpiStrip>;
-}
 
 function ActiveHoursScope({ label, onClear }: { label: string; onClear: () => void }) {
   return <button type="button" onClick={onClear} aria-label={"Quitar filtro «" + label + "»"}
@@ -410,7 +350,16 @@ export function OrdersReportTab({ query, year, month, cutoffDay, branch, brand }
       : <p role="status" className="text-muted-foreground">Cargando órdenes…</p>}
   </Panel>;
   return <>
-    <OrdersKpis data={data} year={year} />
+    <KpiStrip>
+      <KpiItem label="Ingresadas" value={integer.format(data.admissions.length)} icon={<ClipboardList />}
+        detail={variation(data.admissions.length, data.previousAdmissions.length, data.previousObserved)} />
+      <KpiItem label="Cerradas" value={integer.format(data.closures.length)} icon={<ClipboardCheck />}
+        detail={variation(data.closures.length, data.previousClosures.length, data.previousClosuresObserved)} />
+      <KpiItem label="Pendientes al corte" value={integer.format(data.pending.length)} icon={<CalendarClock />}
+        detail={integer.format(data.pending.filter(row => row.days > 30).length) + " con más de 30 días"} />
+      <KpiItem label="Mediana de cierre" value={dayCount(data.median)} icon={<Timer />}
+        detail={data.dated ? "90 % en " + dayCount(data.p90) : undefined} />
+    </KpiStrip>
     <div className="grid min-w-0 gap-3 xl:auto-rows-[392px] xl:grid-cols-2">
       <OrderVolume data={data} year={year} />
       <ClosureMatrix data={data} branch={branch} selected={selected} select={select} />

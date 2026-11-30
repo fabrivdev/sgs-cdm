@@ -25,31 +25,10 @@ describe("Informe operativo de órdenes", () => {
     expect(result.median).toBe(26);
     expect(result.p90).toBe(26);
     expect(result.dated).toBe(1);
-    expect(result.durationBands).toEqual([0, 1, 0, 0, 0]);
-    expect(result.closedShare).toBe(0);
-    expect(result.pendingShare).toBe(50);
-    expect(result.previousBacklog).toBeNull();
     expect(result.byBranch.find(row => row.name === "Santa Rita")?.closureBands).toEqual([0, 1, 0, 0, 0]);
     expect(result.byBranch.find(row => row.name === "Katuete")).toMatchObject({ dated: 0, opened: 1, closureShare: 0 });
     expect(result.byBranch.find(row => row.name === "Loma Plata")).toMatchObject({ dated: 0, opened: 0, closureShare: null });
     expect(result.byBranch).toHaveLength(6);
-  });
-
-  it("compara la mediana y el saldo pendiente con el mismo día del año anterior", () => {
-    const rows = prepareOrderReportRows([
-      order("01-001", "2025-01-01", { situacion_os: "Cerrada", fecha_cierre_os: "2025-01-20" }),
-      order("01-002", "2025-02-10", { situacion_os: "Cerrada", fecha_cierre_os: "2025-02-20" }),
-      order("01-003", "2025-02-16"),
-      order("01-004", "2026-01-02", { situacion_os: "Cerrada", fecha_cierre_os: "2026-01-12" }),
-      order("01-005", "2026-01-20"),
-    ]);
-    const result = summarizeOrdersReport(rows, 2026, 2, 15);
-    expect(result.previousMedian).toBe(19);
-    expect(result.previousBacklog).toBe(1);
-    expect(result.closedShare).toBe(50);
-    expect(result.pendingShare).toBe(50);
-    const undated = prepareOrderReportRows([order("01-006", "2025-01-01", { situacion_os: "Cerrada" })]);
-    expect(summarizeOrdersReport([...rows, ...undated], 2026, 2, 15).previousBacklog).toBeNull();
   });
 
   it("preserva la mezcla de horas sin volver a sumar el total y compara con el mismo día del año anterior", () => {

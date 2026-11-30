@@ -47,12 +47,12 @@ export function KpiStrip({ children, className, mobilePrimary }: { children: Rea
   return <section className={cn("grid grid-cols-2 min-h-[64px] overflow-hidden rounded-xl border bg-card max-sm:[&>*]:border-b max-sm:[&>*:nth-child(odd)]:border-r max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 sm:grid-cols-none sm:grid-flow-col sm:auto-cols-fr sm:divide-x", className)}>{children}</section>;
 }
 
-export function KpiItem({ label, value, detail, tone = "default", icon, className, detailClassName = "sm:h-4 sm:truncate" }: { label: ReactNode; value: ReactNode; detail?: ReactNode; tone?: "default" | "positive" | "info" | "warning" | "danger"; icon?: ReactNode; className?: string; detailClassName?: string }) {
+export function KpiItem({ label, value, detail, tone = "default", icon, className }: { label: ReactNode; value: ReactNode; detail?: ReactNode; tone?: "default" | "positive" | "info" | "warning" | "danger"; icon?: ReactNode; className?: string }) {
   const tones = { default: "text-foreground", positive: "text-emerald-600", info: "text-blue-600", warning: "text-amber-600", danger: "text-destructive" };
   return <div className={cn("kpi-item flex min-w-0 flex-col justify-start gap-1 px-3 py-2.5", className)}>
     <div className={cn("flex min-h-4 items-center justify-between gap-2 sm:h-4", cardLabel)}><span className="sm:truncate">{label}</span>{icon && <span className="hidden shrink-0 text-muted-foreground sm:inline [&_svg]:h-3.5 [&_svg]:w-3.5">{icon}</span>}</div>
     <div className={cn(kpiValue, "max-sm:text-[clamp(14px,4.3vw,20px)]", tones[tone])}>{value}</div>
-    {detail != null && <div className={cn("min-h-4 text-[10px] leading-4 text-muted-foreground", detailClassName)}>{detail}</div>}
+    {detail != null && <div className="min-h-4 text-[10px] leading-4 text-muted-foreground sm:h-4 sm:truncate">{detail}</div>}
   </div>;
 }
 

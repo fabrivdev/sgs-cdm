@@ -258,13 +258,6 @@ export function summarizeOrdersReport(rows: PreparedOrder[], year: number, month
   const previousClosures = rows.filter(row => within(row.closed, previous.from, previous.to));
   const previousObserved = rows.some(row => belongsToYear(row.opened, year - 1));
   const previousClosuresObserved = rows.some(row => belongsToYear(row.closed, year - 1));
-  const activeAdmissions = admissions.filter(activeOrder);
-  const closedAdmissions = activeAdmissions.filter(row => row.closed !== null && row.closed <= to).length;
-  const pendingAdmissions = activeAdmissions.filter(row => priorKnownOpen(row, to)).length;
-  // A historical backlog is usable only when recorded terminal orders can be placed before or after the cutoff.
-  const previousBacklog = previousObserved && previousClosuresObserved
-    && !rows.some(row => row.opened && row.opened <= previous.to && ["Cerrada", "Facturada"].includes(row.status) && !row.closed)
-    ? rows.filter(row => priorKnownOpen(row, previous.to)).length : null;
   const workload = summarizeOrderHours(closures, month, "closed");
   const months = MONTHS.slice(0, month).map((name, index) => {
     const key = "-" + String(index + 1).padStart(2, "0");
@@ -287,12 +280,7 @@ export function summarizeOrdersReport(rows: PreparedOrder[], year: number, month
     };
   });
   const resolutionDays = closures.flatMap(row => row.opened && row.closed ? [age(row.opened, row.closed)] : []).sort((a, b) => a - b);
-  const previousResolutionDays = previousClosures.flatMap(row => row.opened && row.closed ? [age(row.opened, row.closed)] : []).sort((a, b) => a - b);
-  const closedShare = activeAdmissions.length ? closedAdmissions / activeAdmissions.length * 100 : null;
-  const pendingShare = activeAdmissions.length ? pendingAdmissions / activeAdmissions.length * 100 : null;
-  const durationBands = AGE_BANDS.map((_, index) => byBranch.reduce((sum, branch) => sum + branch.closureBands[index], 0));
   return { admissions, closures, pending, previousAdmissions, previousClosures, previousObserved, previousClosuresObserved,
-    closedShare, pendingShare, previousBacklog, durationBands, previousMedian: median(previousResolutionDays),
     median: median(resolutionDays), p90: p90(resolutionDays), dated: resolutionDays.length,
     months, byBranch, hoursByType: workload.hoursByType, returns: equipmentReturns(closures, allRows, to), customers: customerConcentration(closures) };
 }
