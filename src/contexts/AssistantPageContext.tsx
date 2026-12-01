@@ -22,6 +22,7 @@ const moduleByPath: Record<string, string> = {
   "/repuestos/ventas": "Ventas de Repuestos",
   "/parque-clientes": "Clientes del parque",
   "/parque-maquinas": "Maquinas del parque",
+  "/parque-mapa": "Mapa del parque",
   "/parque-stock": "Stock de maquinas",
   "/parque-stock-proyectado": "Stock proyectado de maquinas nuevas",
   "/repuestos": "Catálogo y stock de repuestos",

@@ -25,6 +25,7 @@ const FlotaPreview = import.meta.env.DEV ? lazy(() => import("./pages/FlotaPrevi
 const Ventas = lazy(() => import("./pages/Ventas"));
 const Comisiones = lazy(() => import("./pages/Comisiones"));
 const ParqueClientes = lazy(() => import("./pages/ParqueClientes"));
+const ParqueMapa = lazy(() => import("./pages/ParqueMapa"));
 const StockProyectado = lazy(() => import("./pages/StockProyectado"));
 const MaquinariaOperaciones = lazy(() => import("./pages/MaquinariaOperaciones"));
 const Trabajos = lazy(() => import("./pages/Trabajos"));
@@ -126,6 +127,14 @@ const App = () => (
                   element={
                     <ProtectedRoute requireModulo="parque" requireSection="parque.maquinas">
                       <ParqueClientes />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/parque-mapa"
+                  element={
+                    <ProtectedRoute requireModulo="parque" requireSection="parque.maquinas">
+                      <ParqueMapa />
                     </ProtectedRoute>
                   }
                 />

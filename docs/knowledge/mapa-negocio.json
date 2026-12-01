@@ -2819,9 +2819,11 @@
       "id": "parque.maquinas",
       "title": "Máquinas del parque",
       "module": "parque",
-      "description": "Teléfono: modelo/chasis/propietario agrupados; una línea rígida sólo corresponde a tablet/escritorio. Inventario de una línea y ejes compartidos, antigüedad numérica, secundarios accesibles por Modelo y Excel. Edición/transferencias preservan identidad física, payloads y permisos.",
+      "description": "Inventario de máquinas y mapa de concentración por departamento y distrito, con filtros de marca, tipo y antigüedad. El mapa distingue localidad de máquina, referencia del cliente y ubicación sin identificar. Edición y transferencias preservan identidad física, payloads y permisos.",
       "sources": [
         "src/pages/ParqueClientes.tsx",
+        "src/pages/ParqueMapa.tsx",
+        "src/features/park-map/model.ts",
         "src/components/parque/MaquinasTab.tsx",
         "src/components/lists/CompactListTable.tsx",
         "src/components/parque/ParqueListTables.test.tsx",

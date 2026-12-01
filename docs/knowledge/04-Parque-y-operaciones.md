@@ -1,5 +1,13 @@
 # Parque y operaciones
 
+## Mapa del parque
+
+`/parque-mapa` usa el permiso `parque.maquinas`, las máquinas activas y el maestro de clientes. El mapa baja de departamento a distrito y recalcula ranking y detalle con marca, tipo y antigüedad. La edad se calcula por año calendario a partir del año informado. Los clientes únicos se deduplican con la identidad habitual del Parque. Una misma cuenta puede aparecer en varias zonas si tiene máquinas en diferentes distritos.
+
+La localidad declarada de la máquina tiene prioridad. Cuando falta, una localidad o un departamento identificable en la ficha del cliente permite mostrar una ubicación estimada. Los casos ambiguos permanecen en «Sin ubicación» o «Sin distrito». La sucursal comercial no se usa como ubicación del equipo.
+
+La geometría de referencia fue simplificada para su visualización a partir de las capas de departamentos y distritos del [INE Paraguay, Cartografía Digital 2022](https://www.ine.gov.py/microdatos/cartografia-digital-2022.php). El archivo local conserva los códigos geográficos. La aplicación consulta la cartografía desde su propio paquete y no envía direcciones ni datos de clientes a un servicio de mapas.
+
 Anulación sin borrar historial: [33-Anulacion-pedidos](33-Anulacion-pedidos.md). Backend instalado con aprobación específica; publicar frontend no requiere reaplicar la migración.
 
 ## Catálogo
