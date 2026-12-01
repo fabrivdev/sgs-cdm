@@ -277,6 +277,8 @@ Combustible y Mantenimiento generales usan el selector de vistas de Ventas. Resu
 
 Mantenimiento general abre sin fechas para mostrar el historial; Combustible conserva el período inicial. Los montos solo suman importes documentados por moneda; el consumo usa la serie del vehículo en el período y no se recalcula con las coincidencias de búsqueda.
 
+Al detectar incrementos del odómetro de combustible que superan 1.000 km y que exigirían más de 250 km/h durante todo el lapso entre cargas, se marca la lectura para verificar. Las siguientes se comparan con la última lectura plausible, así un valor arrastrado tampoco se usa como base. La lectura queda en el detalle original y se excluye del odómetro mostrado, el recorrido y el consumo. Se conservan cargas, litros e importes. La regla se aplica a la serie disponible antes de filtrar. Referencias `fuelOdometer.ts`, `managementModel.ts`, `fuelPeriodSegments.ts` y `maintenanceAlert.ts`.
+
 ### Tabla mensual y explorador de gastos
 
 Combustible y Mantenimiento generales muestran una tabla superior por mes y, debajo, Por vehículo, Sucursales o Detalle. Los filtros se aplican a ambas tablas; los históricos sin fecha tienen su propia fila. La sucursal y el responsable corresponden al vehículo actual; los gastos sin vínculo quedan en Sin sucursal. El kilometraje del resumen reutiliza la lectura actual de Flota. Los encabezados ordenan sus columnas; los montos con una sola moneda se ordenan como números. No se suman monedas distintas ni se inventan montos históricos.

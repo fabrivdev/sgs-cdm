@@ -1,5 +1,8 @@
 import type { FuelEntry } from "./managementModel";
 
+const MAX_CONTINUOUS_KMH = 250;
+const MIN_JUMP_TO_REVIEW_KM = 1000;
+
 /** Diagnosis only: retain source values and never interpolate a replacement. */
 export function fuelOdometerIssues(
   rows: readonly FuelEntry[],
@@ -44,6 +47,26 @@ export function fuelOdometerIssues(
           "Retroceso aislado; la siguiente carga recupera la secuencia",
         );
       }
+    }
+    // Compare with the last plausible reading so a bad value copied to
+    // subsequent receipts cannot turn into a new baseline.
+    let anchor: FuelEntry | undefined;
+    for (const current of group) {
+      if (issues.has(current)) continue;
+      if (anchor) {
+        const hours =
+          (Date.parse(current.occurred_at) - Date.parse(anchor.occurred_at)) /
+          3_600_000;
+        const km = current.odometer_km! - anchor.odometer_km!;
+        if (
+          hours >= 0 &&
+          km > Math.max(MIN_JUMP_TO_REVIEW_KM, hours * MAX_CONTINUOUS_KMH)
+        ) {
+          issues.set(current, "Salto de kilometraje incompatible con el tiempo entre cargas");
+          continue;
+        }
+      }
+      anchor = current;
     }
     let laterMinimum = Infinity;
     for (let i = group.length - 1; i >= 0; i--) {

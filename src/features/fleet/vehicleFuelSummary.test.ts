@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { fuelMonthRows, usesMonthlyFuel } from "./vehicleFuelSummary";
-import { estimatedConsumption, type FuelEntry } from "./managementModel";
+import { estimatedConsumption, fuelIntervals, type FuelEntry } from "./managementModel";
+import { fuelOdometerIssues } from "./fuelOdometer";
+import { fuelPeriodSegments } from "./fuelPeriodSegments";
+import { latestFuelMileage } from "./maintenanceAlert";
 
 const entries = [
   ["2026-01-02", 1000, 40, 600, 40],
@@ -28,6 +31,30 @@ const entries = [
 );
 
 describe("vehicle monthly consumption", () => {
+  it("keeps imported loads but excludes an impossible jump and its repeated baseline", () => {
+    const [lastValid, jump, repeated] = [
+      ["2026-10-29", 31542, 70, 31000, 65],
+      ["2026-11-14", 3200171, 67, 31542, 70],
+      ["2026-11-30", 3200175, 71, 3200171, 67],
+    ].map(([date, km, liters, previous, priorLiters], index) => ({
+      ...entries[0],
+      id: `fuel-${index}`,
+      occurred_at: `${date}T12:00:00`,
+      odometer_km: Number(km),
+      liters: Number(liters),
+      previous_odometer_km: Number(previous),
+      previous_liters: Number(priorLiters),
+    }));
+    const rows = [repeated, lastValid, jump];
+    const issues = fuelOdometerIssues(rows);
+    expect([...issues.keys()]).toEqual([jump, repeated]);
+    expect(latestFuelMileage(rows, "2026-12-01")?.km).toBe(31542);
+    expect(fuelIntervals(rows, false)).toMatchObject({ km: 0, intervals: 0 });
+    const [november] = fuelMonthRows(rows, { from: "2026-11-01", to: "2026-11-30" });
+    expect(november).toMatchObject({ loads: 2, liters: 138, km: null, consumption: null });
+    expect(fuelPeriodSegments(rows, (row) => row.vehicle_id).size).toBe(0);
+  });
+
   it("keeps totals and weighted consumption distinct and compares adjacent complete months", () => {
     const f = { from: "2026-01-01", to: "2026-12-31" };
     const months = fuelMonthRows(entries, f, "2026-03-01");

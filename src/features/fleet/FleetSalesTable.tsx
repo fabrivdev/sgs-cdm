@@ -90,7 +90,7 @@ export function FleetSalesTable({
           <SalesSectionExportMenu extraActions={actions} />,
           actionsTarget,
         )}
-      <div className="min-w-0 [&_[role=row]]:gap-x-4">
+      <div className="min-w-0 [&_[role=row]]:gap-x-4 [&_[role=row]:has(>[role=columnheader])]:bg-muted">
         <SalesDataTable
           title={label}
           hideDesktopTitle={hideTitle}
