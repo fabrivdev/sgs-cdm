@@ -11920,6 +11920,10 @@ export type Database = {
         Args: { p_profile_id: string }
         Returns: boolean
       }
+      servicios_resultado_operativo_v1: {
+        Args: { p_desde: string; p_hasta: string }
+        Returns: Json
+      }
       servicios_listar_tecnicos_activos: {
         Args: never
         Returns: {

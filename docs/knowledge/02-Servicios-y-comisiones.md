@@ -2,7 +2,11 @@
 
 ## Informe
 
-`/servicios/informe` reúne Servicios, Órdenes y Atención de posventa. Usa el acceso gerencial de Órdenes de servicio. La pestaña financiera requiere el permiso de Ventas de Servicios. Cobertura consulta el parque activo según los permisos de Parque y Repuestos.
+`/servicios/informe` reúne Servicios, Órdenes, Atención de posventa y Negocio de Servicios. Usa el acceso gerencial de Órdenes de servicio. La pestaña financiera requiere el permiso de Ventas de Servicios. Cobertura consulta el parque activo según los permisos de Parque y Repuestos.
+
+Negocio de Servicios cruza dos fuentes de forma independiente. Resultado operativo usa el corte completo vigente del Libro Mayor TOTVS, centro de costo 101002, USD, TPSLDO 1 y movimientos del período que no son apertura ni cuarentena pendiente. El puente mensual desglosa cambios por grupo y cuenta, muestra el estado de cierre y queda disponible para dos meses con cobertura de calendario completa. Los cargos internos y los ajustes de ingresos se informan en grupos propios. El resultado externo resta los mismos costos y gastos a las ventas identificadas a terceros. Las OS valorizadas se mantienen en el informe de Servicios. Requiere el permiso de Ventas de Servicios y la migración `20261201160000_service_report_operating_result.sql`.
+
+Demanda por familia y antigüedad divide las horas de OS cerradas y atribuibles por cada 100 chasis del parque activo actual. El año de fabricación se compara con el año actual. El período filtra los cierres de OS y el filtro de marca aplica al parque. Se excluyen chasis ambiguos y entregas/preentregas identificadas, se conserva el desglose por tipo de tiempo y se indica el tamaño de cada cohorte. Las máquinas de la base se cuentan una sola vez. Fuente `BusinessReportTab.tsx`, `businessModel.ts`, `ordersReport.ts`. La matriz requiere acceso a Parque > Máquinas.
 
 Órdenes consulta las OS importadas con el permiso de la sección. Aperturas y cierres usan sus fechas respectivas. Los pendientes al corte incluyen órdenes abiertas y órdenes con un cierre registrado posterior al corte. La matriz agrupa cierres por sucursal y días desde la apertura e incluye las seis sucursales. El porcentaje de cierre usa el grupo de aperturas del período con cierre registrado hasta el corte, sobre las aperturas sin anular ni cancelar. Mediana y percentil 90 usan pares de fechas válidos.
 
