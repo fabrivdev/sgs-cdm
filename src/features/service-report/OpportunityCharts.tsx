@@ -86,8 +86,8 @@ export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
   }));
   const buyersColor = "hsl(200 25% 60%)";
   const balanceColor = "hsl(var(--muted-foreground))";
-  const increaseColor = "hsl(146 65% 34%)";
-  const decreaseColor = "hsl(var(--destructive))";
+  const increaseColor = "hsl(var(--destructive))";
+  const decreaseColor = "hsl(146 65% 34%)";
   const tick = { fontSize: 11, fill: "hsl(var(--muted-foreground))" };
   return <div className="min-w-0">
     <p className="mb-2 flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground">
