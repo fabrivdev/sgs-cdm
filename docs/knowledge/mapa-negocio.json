@@ -301,7 +301,7 @@
       "id": "servicios-oportunidades-posventa",
       "title": "Transición de clientes y oportunidades de servicio",
       "module": "servicios",
-      "description": "Flujo de continuidad de servicio al mismo corte anual con primeros servicios registrados y clientes recuperados, frecuencia de compra de repuestos por tamaño de parque, saldo mensual de clientes sin servicio con entradas y salidas, y oportunidades por sucursal sobre el parque activo. Usa cobertura compartida con evidencia histórica y excluye clientes inciertos.",
+      "description": "Flujo de continuidad de servicio al mismo corte anual con primeros servicios registrados y clientes recuperados, frecuencia de compra de repuestos por tamaño de parque, comparación mensual de compradores acumulados de repuestos y compradores sin servicio, y oportunidades por sucursal sobre el parque activo. Usa cobertura compartida con evidencia histórica y excluye clientes inciertos.",
       "tables": ["ordenes_servicio_importadas", "parque_maquinas", "clientes", "facturacion_lineas_importadas"],
       "related": ["OS", "factura", "cliente"]
     },

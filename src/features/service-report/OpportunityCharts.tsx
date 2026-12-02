@@ -1,4 +1,4 @@
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn } from "@/lib/utils";
 import { MONTHS } from "./model";
 import { PURCHASE_FREQUENCY, type customerTransitions, type partsOpportunityFrequency } from "./opportunities";
@@ -80,41 +80,45 @@ export function PurchaseFrequency({ bands }: { bands: Profile["bands"] }) {
 
 export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
   const latest = trend.at(-1);
-  const series = trend.map(row => ({ ...row, name: MONTHS[Number(row.month.slice(5, 7)) - 1], served: -row.served, adjusted: -row.adjusted }));
-  const flows = [
-    { key: "entered", label: "Entraron al grupo", color: primary },
-    { key: "served", label: "Salieron por atención", color: "hsl(200 40% 43%)" },
-    { key: "adjusted", label: "Salieron por ajuste neto", color: "hsl(38 52% 48%)" },
-  ] as const;
+  const series = trend.map(row => ({ ...row, name: MONTHS[Number(row.month.slice(5, 7)) - 1] }));
+  const buyersColor = "hsl(200 25% 60%)";
   const tick = { fontSize: 11, fill: "hsl(var(--muted-foreground))" };
-  const margin = { top: 6, right: 12, bottom: 0, left: 0 };
   return <div className="min-w-0">
-    <div className="mb-2 text-xs text-muted-foreground"><strong className="mr-1 text-base text-foreground">{number.format(latest?.clients ?? 0)}</strong>clientes sin servicio al corte</div>
-    <div className="h-[9rem] min-w-0">
+    <p className="mb-2 flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground">
+      <strong className="text-base text-foreground">{number.format(latest?.clients ?? 0)}</strong>
+      <span>sin servicio al corte</span>
+      <span>· Total de compradores {number.format(latest?.buyers ?? 0)}</span>
+      {!!latest?.buyers && <span>· {percent.format(latest.clients / latest.buyers)}</span>}
+    </p>
+    <div className="h-[12rem] min-w-0">
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={series} margin={margin}>
+        <ComposedChart data={series} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-          <XAxis dataKey="name" scale="band" hide />
+          <XAxis dataKey="name" tickLine={false} tick={tick} minTickGap={5} />
           <YAxis domain={[0, "auto"]} allowDecimals={false} width={34} tickLine={false} axisLine={false} tick={tick} />
-          <Tooltip formatter={value => [number.format(Number(value)), "Sin servicio al corte"]} />
-          <Line name="Sin servicio al corte" type="linear" dataKey="clients" stroke={primary} strokeWidth={2.5} dot={{ r: 2.5, fill: primary }} isAnimationActive={false} />
-        </LineChart>
+          <Tooltip cursor={{ fill: "hsl(var(--muted) / 0.35)" }} content={({ active, label }) => {
+            const row = active ? series.find(item => item.name === label) : undefined;
+            if (!row) return null;
+            return <div className="rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-sm">
+              <p className="mb-1 font-semibold">{row.name} · acumulado al corte</p>
+              <p>{number.format(row.buyers)} compradores de repuestos</p>
+              <p>{number.format(row.buyers - row.clients)} con servicio registrado</p>
+              <p>{number.format(row.clients)} sin servicio registrado</p>
+              <p className="mt-2 border-t pt-1 font-medium">Movimientos del mes</p>
+              <p>+{number.format(row.entered)} por compras</p>
+              <p>−{number.format(row.served)} por atención</p>
+              <p>−{number.format(row.adjusted)} por ajustes de compras</p>
+            </div>;
+          }} />
+          <Bar dataKey="buyers" name="Compradores de repuestos" fill={buyersColor} fillOpacity={0.45} maxBarSize={32} isAnimationActive={false} />
+          <Line dataKey="clients" name="Compradores sin servicio" type="linear" stroke={primary} strokeWidth={2.5}
+            dot={{ r: 2.5, fill: primary }} isAnimationActive={false} />
+        </ComposedChart>
       </ResponsiveContainer>
     </div>
-    <div className="mt-4 text-xs font-medium">Movimientos del mes</div>
-    <div className="h-[8rem] min-w-0">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={series} margin={margin} stackOffset="sign">
-          <XAxis dataKey="name" tickLine={false} tick={tick} minTickGap={8} />
-          <YAxis allowDecimals={false} width={34} tickLine={false} axisLine={false} tick={tick} />
-          <ReferenceLine y={0} stroke="hsl(var(--border))" />
-          <Tooltip formatter={value => number.format(Math.abs(Number(value)))} />
-          {flows.map(flow => <Bar key={flow.key} dataKey={flow.key} name={flow.label} fill={flow.color} stackId="movimientos" maxBarSize={24} isAnimationActive={false} />)}
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-    <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-      {flows.map(flow => <li key={flow.key} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ background: flow.color }} />{flow.label}</li>)}
+    <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-sm opacity-60" style={{ background: buyersColor }} />Compradores de repuestos</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3 rounded-full bg-primary" />Compradores sin servicio</li>
     </ul>
   </div>;
 }

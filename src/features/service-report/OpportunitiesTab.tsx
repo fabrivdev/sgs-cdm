@@ -53,7 +53,7 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
         empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : opportunities ? "Sin clientes con esta condición." : "Cargando cobertura…"}>
         {!!opportunities?.clients && <PurchaseFrequency bands={opportunities.bands} />}
       </ChartPanel>
-      <ChartPanel title="Evolución de clientes sin servicio" caption="Clientes del parque que compraron repuestos · saldo y movimientos por mes"
+      <ChartPanel title="Compras de repuestos y cobertura de servicio" caption="Clientes del parque activo · acumulado desde enero hasta cada corte"
         empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : "Cargando cobertura…"}>
         {opportunities && <OpportunityTrend trend={opportunities.trend} />}
       </ChartPanel>

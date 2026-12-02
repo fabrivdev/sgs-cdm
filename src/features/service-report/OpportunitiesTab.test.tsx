@@ -29,7 +29,7 @@ it("shows the cohort outcome and purchase frequency without interactive chart co
   render(<QueryClientProvider client={client}><OpportunitiesTab userId={userId} current={current} previous={previous} canSeeParts /></QueryClientProvider>);
   const first = screen.getByRole("heading", { name: "Continuidad del servicio" }).closest("section");
   const second = screen.getByRole("heading", { name: "Frecuencia de compra de repuestos" }).closest("section");
-  const third = screen.getByRole("heading", { name: "Evolución de clientes sin servicio" }).closest("section");
+  const third = screen.getByRole("heading", { name: "Compras de repuestos y cobertura de servicio" }).closest("section");
   const fourth = screen.getByRole("heading", { name: "Oportunidad por sucursal" }).closest("section");
   expect(within(first!).getByText("Con servicio", { exact: true })).toBeVisible();
   expect(within(first!).getByText("Sin servicio este año")).toBeVisible();
@@ -39,8 +39,8 @@ it("shows the cohort outcome and purchase frequency without interactive chart co
   expect(within(second!).getByRole("columnheader", { name: "Meses distintos en los que compraron repuestos" })).toBeVisible();
   const row = within(second!).getByRole("row", { name: /^1 máquina/ });
   expect(within(row).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["1", "0", "0", "1"]);
-  expect(within(third!).getByText("clientes sin servicio al corte", { exact: false })).toBeVisible();
-  expect(within(third!).getByText("Salieron por atención")).toBeVisible();
+  expect(within(third!).getByText(/Total de compradores 1/)).toBeVisible();
+  expect(within(third!).getByText("Compradores sin servicio")).toBeVisible();
   expect(within(fourth!).getByText("Santa Rita", { exact: true })).toBeVisible();
   const total = within(fourth!).getByRole("row", { name: /^Total / });
   expect(within(total).getAllByRole("cell").slice(0, 3).map(cell => cell.textContent)).toEqual(["1", "1", "1"]);

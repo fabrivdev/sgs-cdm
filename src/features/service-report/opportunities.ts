@@ -127,10 +127,11 @@ export function partsOpportunityFrequency(coverage: UnifiedCoverage, park: Reado
     if (!first || month < first) firstService.set(id, month);
   }
   const balances = new Map<string, number>();
-  const trend: { month: string; clients: number; entered: number; served: number; adjusted: number }[] = [];
+  const trend: { month: string; buyers: number; clients: number; entered: number; served: number; adjusted: number }[] = [];
   const cursor = new Date(coverage.from.slice(0, 7) + "-01T00:00:00Z");
   while (cursor.toISOString().slice(0, 10) <= coverage.to) {
     const month = cursor.toISOString().slice(0, 7);
+    let buyers = 0;
     let clients = 0;
     let entered = 0;
     let served = 0;
@@ -139,6 +140,7 @@ export function partsOpportunityFrequency(coverage: UnifiedCoverage, park: Reado
       const priorNet = balances.get(id) ?? 0;
       const net = priorNet + (totals.get(month) ?? 0);
       balances.set(id, net);
+      if (net > 0) buyers++;
       const first = firstService.get(id);
       const wasOpen = priorNet > 0 && (!first || first >= month);
       const isOpen = net > 0 && (!first || first > month);
@@ -150,7 +152,7 @@ export function partsOpportunityFrequency(coverage: UnifiedCoverage, park: Reado
         else adjusted++;
       }
     }
-    trend.push({ month, clients, entered, served, adjusted });
+    trend.push({ month, buyers, clients, entered, served, adjusted });
     cursor.setUTCMonth(cursor.getUTCMonth() + 1);
   }
   return { clients: bands.reduce((sum, band) => sum + band.total, 0), repeat, bands, trend,

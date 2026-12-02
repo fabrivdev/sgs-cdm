@@ -52,6 +52,7 @@ it("reconciles frequency, the monthly trend and branch coverage with active owne
   expect(result.trend.map(row => [row.clients, row.entered, row.served, row.adjusted])).toEqual([
     [4, 4, 0, 0], [3, 0, 1, 0], [3, 0, 0, 0], [3, 0, 0, 0], [3, 0, 0, 0], [2, 0, 0, 1],
   ]);
+  expect(result.trend.map(row => row.buyers)).toEqual([4, 4, 4, 4, 4, 3]);
   expect(result.branches).toEqual([
     { label: "Misiones", parkClients: 1, buyers: 1, open: 1 },
     { label: "Santa Rita", parkClients: 4, buyers: 2, open: 1 },
