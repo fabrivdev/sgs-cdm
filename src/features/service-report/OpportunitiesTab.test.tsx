@@ -28,7 +28,7 @@ it("shows the cohort outcome and purchase frequency without interactive chart co
   client.setQueryData(["oportunidades-parque-chasis", userId], [{ id: "1", serie: "P43001", cliente_id: "C1", clientes: { sucursal: "Santa Rita" } }]);
   render(<QueryClientProvider client={client}><OpportunitiesTab userId={userId} current={current} previous={previous} canSeeParts /></QueryClientProvider>);
   const first = screen.getByRole("heading", { name: "Continuidad del servicio" }).closest("section");
-  const second = screen.getByRole("heading", { name: "Meses con compra de repuestos" }).closest("section");
+  const second = screen.getByRole("heading", { name: "Frecuencia de compra de repuestos" }).closest("section");
   const third = screen.getByRole("heading", { name: "Evolución de clientes sin servicio" }).closest("section");
   const fourth = screen.getByRole("heading", { name: "Oportunidad por sucursal" }).closest("section");
   expect(within(first!).getByText("Con servicio", { exact: true })).toBeVisible();
@@ -36,13 +36,17 @@ it("shows the cohort outcome and purchase frequency without interactive chart co
   expect(within(first!).getByText("Primer servicio registrado")).toBeVisible();
   expect(within(first!).getByText("Recuperados de años anteriores")).toBeVisible();
   expect(within(first!).getByText(/100\s*%/)).toBeVisible();
+  expect(within(second!).getByRole("columnheader", { name: "Meses distintos en los que compraron repuestos" })).toBeVisible();
   const row = within(second!).getByRole("row", { name: /^1 máquina/ });
   expect(within(row).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["1", "0", "0", "1"]);
-  expect(within(third!).getByText("clientes al corte", { exact: false })).toBeVisible();
+  expect(within(third!).getByText("clientes sin servicio al corte", { exact: false })).toBeVisible();
+  expect(within(third!).getByText("Salieron por atención")).toBeVisible();
   expect(within(fourth!).getByText("Santa Rita", { exact: true })).toBeVisible();
-  expect(within(fourth!).getByText("1 de 1", { exact: true })).toBeVisible();
+  const total = within(fourth!).getByRole("row", { name: /^Total / });
+  expect(within(total).getAllByRole("cell").slice(0, 3).map(cell => cell.textContent)).toEqual(["1", "1", "1"]);
   for (const panel of [first!, second!, third!, fourth!]) {
-    expect(panel).toHaveClass("h-[22rem]");
+    expect(panel).toHaveClass("min-h-[22rem]");
+    expect(panel.querySelector(".overflow-auto")).toBeNull();
     expect(within(panel).queryByRole("link")).not.toBeInTheDocument();
     expect(within(panel).queryByRole("button")).not.toBeInTheDocument();
   }

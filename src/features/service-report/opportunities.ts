@@ -87,8 +87,15 @@ export function customerTransitions(current: UnifiedCoverage, previous: UnifiedC
 
 export function partsOpportunityFrequency(coverage: UnifiedCoverage, park: ReadonlyMap<string, number>, equipment: ParkRow[]) {
   const { service, uncertain } = periodActivity(coverage);
-  const branchesByOwner = new Map(equipment.filter(row => row.cliente_id && row.clientes?.sucursal)
-    .map(row => [row.cliente_id!, row.clientes!.sucursal!]));
+  const branchesByOwner = new Map(equipment.filter(row => row.cliente_id && row.clientes?.sucursal?.trim())
+    .map(row => [row.cliente_id!, row.clientes!.sucursal!.trim()]));
+  const branches = new Map<string, { label: string; parkClients: number; buyers: number; open: number }>();
+  for (const id of park.keys()) {
+    const label = branchesByOwner.get(id) ?? "Sin sucursal";
+    const branch = branches.get(label) ?? { label, parkClients: 0, buyers: 0, open: 0 };
+    branch.parkClients++;
+    branches.set(label, branch);
+  }
   const monthly = new Map<string, Map<string, number>>();
   for (const [id, date, amount] of coverage.parts) {
     if (!park.has(id) || uncertain.has(id)) continue;
@@ -98,14 +105,12 @@ export function partsOpportunityFrequency(coverage: UnifiedCoverage, park: Reado
     monthly.set(id, months);
   }
   const bands = PARK_BANDS.map(label => ({ label, total: 0, counts: [0, 0, 0] }));
-  const branches = new Map<string, { label: string; buyers: number; open: number }>();
   let repeat = 0;
   for (const [id, monthTotals] of monthly) {
     if ([...monthTotals.values()].reduce((sum, amount) => sum + amount, 0) <= 0) continue;
     const label = branchesByOwner.get(id) ?? "Sin sucursal";
-    const branch = branches.get(label) ?? { label, buyers: 0, open: 0 };
+    const branch = branches.get(label)!;
     branch.buyers++;
-    branches.set(label, branch);
     if (service.has(id)) continue;
     branch.open++;
     const months = [...monthTotals.values()].filter(amount => amount > 0).length;
@@ -122,18 +127,30 @@ export function partsOpportunityFrequency(coverage: UnifiedCoverage, park: Reado
     if (!first || month < first) firstService.set(id, month);
   }
   const balances = new Map<string, number>();
-  const trend: { month: string; clients: number }[] = [];
+  const trend: { month: string; clients: number; entered: number; served: number; adjusted: number }[] = [];
   const cursor = new Date(coverage.from.slice(0, 7) + "-01T00:00:00Z");
   while (cursor.toISOString().slice(0, 10) <= coverage.to) {
     const month = cursor.toISOString().slice(0, 7);
     let clients = 0;
+    let entered = 0;
+    let served = 0;
+    let adjusted = 0;
     for (const [id, totals] of monthly) {
-      const net = (balances.get(id) ?? 0) + (totals.get(month) ?? 0);
+      const priorNet = balances.get(id) ?? 0;
+      const net = priorNet + (totals.get(month) ?? 0);
       balances.set(id, net);
       const first = firstService.get(id);
-      if (net > 0 && (!first || first > month)) clients++;
+      const wasOpen = priorNet > 0 && (!first || first >= month);
+      const isOpen = net > 0 && (!first || first > month);
+      if (isOpen) {
+        clients++;
+        if (!wasOpen) entered++;
+      } else if (wasOpen) {
+        if (first === month) served++;
+        else adjusted++;
+      }
     }
-    trend.push({ month, clients });
+    trend.push({ month, clients, entered, served, adjusted });
     cursor.setUTCMonth(cursor.getUTCMonth() + 1);
   }
   return { clients: bands.reduce((sum, band) => sum + band.total, 0), repeat, bands, trend,

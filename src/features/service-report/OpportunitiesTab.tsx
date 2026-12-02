@@ -10,10 +10,10 @@ const whole = new Intl.NumberFormat("es-PY");
 const shortDate = (value: string) => value.slice(5).split("-").reverse().join("/");
 
 function ChartPanel({ title, caption, children, empty }: { title: string; caption: string; children?: ReactNode; empty: string }) {
-  return <Panel className="flex h-[22rem] flex-col">
+  return <Panel className="flex min-h-[22rem] min-w-0 flex-col">
     <SectionHeader title={title} />
     <p className="mb-3 text-xs text-muted-foreground">{caption}</p>
-    {children ? <div className="min-h-0 flex-1 overflow-auto">{children}</div> :
+    {children ? <div className="min-w-0 flex-1">{children}</div> :
       <p className="grid flex-1 place-items-center text-center text-sm text-muted-foreground">{empty}</p>}
   </Panel>;
 }
@@ -49,16 +49,16 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
         empty={previousData.isError || currentData.isError || park.isError ? "No se pudo comprobar la cobertura de ambos períodos." : transitions ? "Sin clientes comparables al corte." : "Cargando cobertura…"}>
         {!!transitions?.clients && <ServiceContinuity report={transitions} priorYear={priorYear} currentYear={currentYear} />}
       </ChartPanel>
-      <ChartPanel title="Meses con compra de repuestos" caption={`Clientes sin servicio registrado · ${currentYear} al ${shortDate(current.to)}`}
+      <ChartPanel title="Frecuencia de compra de repuestos" caption={`Cantidad de clientes sin servicio · ${currentYear} al ${shortDate(current.to)}`}
         empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : opportunities ? "Sin clientes con esta condición." : "Cargando cobertura…"}>
         {!!opportunities?.clients && <PurchaseFrequency bands={opportunities.bands} />}
       </ChartPanel>
-      <ChartPanel title="Evolución de clientes sin servicio" caption="Compraron repuestos y siguen sin servicio a cada corte mensual"
+      <ChartPanel title="Evolución de clientes sin servicio" caption="Clientes del parque que compraron repuestos · saldo y movimientos por mes"
         empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : "Cargando cobertura…"}>
         {opportunities && <OpportunityTrend trend={opportunities.trend} />}
       </ChartPanel>
-      <ChartPanel title="Oportunidad por sucursal" caption="Clientes sin servicio sobre el total de compradores de repuestos"
-        empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : opportunities ? "Sin compradores de repuestos en el período." : "Cargando cobertura…"}>
+      <ChartPanel title="Oportunidad por sucursal" caption="Parque activo · porcentaje sin servicio sobre quienes compraron repuestos"
+        empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : opportunities ? "Sin clientes con máquinas en el parque activo." : "Cargando cobertura…"}>
         {!!opportunities?.branches.length && <BranchOpportunities branches={opportunities.branches} />}
       </ChartPanel>
     </div>

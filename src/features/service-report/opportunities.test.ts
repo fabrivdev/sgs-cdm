@@ -33,15 +33,28 @@ it("separates first-time, recovered and late previous-year customers at a partia
 });
 
 it("reconciles frequency, the monthly trend and branch coverage with active owners", () => {
-  const row = (id: string, owner: string, serie: string) => ({ id, serie, cliente_id: owner, clientes: { sucursal: owner === "E" ? "Misiones" : "Santa Rita" } });
+  const row = (id: string, owner: string, serie: string) => ({ id, serie, cliente_id: owner, clientes: {
+    sucursal: owner === "E" ? "Misiones" : owner === "F" ? "Loma Plata" : "Santa Rita",
+  } });
   const equipment = [row("1", "A", "A-43001"), row("2", "A", "A43001"), row("3", "A", "A43002"),
     row("4", "A", "A43003"), row("5", "B", "A-43003"), row("6", "C", "A43004"), row("7", "D", "A43005"),
-    row("8", "E", "A43006"), row("9", "B", "A43007")];
+    row("8", "E", "A43006"), row("9", "B", "A43007"), row("10", "F", "A43008")];
   const park = opportunityParkSize(equipment);
   expect(park.get("A")).toBe(2);
-  const result = partsOpportunityFrequency(current, park, equipment);
+  const result = partsOpportunityFrequency({
+    ...current,
+    owners: [...current.owners, "F", "G"],
+    parts: [...current.parts, ["G", "2026-01-01", 200]],
+    services: [["B", "2026-02-10", "OS1", "cierre"]],
+  }, park, equipment);
   expect(result).toMatchObject({ clients: 2, repeat: 1 });
   expect(result.bands.map(band => band.counts)).toEqual([[1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 0]]);
-  expect(result.trend.map(row => row.clients)).toEqual([3, 3, 3, 3, 3, 2]);
-  expect(result.branches).toEqual([{ label: "Misiones", buyers: 1, open: 1 }, { label: "Santa Rita", buyers: 2, open: 1 }]);
+  expect(result.trend.map(row => [row.clients, row.entered, row.served, row.adjusted])).toEqual([
+    [4, 4, 0, 0], [3, 0, 1, 0], [3, 0, 0, 0], [3, 0, 0, 0], [3, 0, 0, 0], [2, 0, 0, 1],
+  ]);
+  expect(result.branches).toEqual([
+    { label: "Misiones", parkClients: 1, buyers: 1, open: 1 },
+    { label: "Santa Rita", parkClients: 4, buyers: 2, open: 1 },
+    { label: "Loma Plata", parkClients: 1, buyers: 0, open: 0 },
+  ]);
 });

@@ -1,4 +1,4 @@
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn } from "@/lib/utils";
 import { MONTHS } from "./model";
 import { PURCHASE_FREQUENCY, type customerTransitions, type partsOpportunityFrequency } from "./opportunities";
@@ -60,9 +60,11 @@ export function PurchaseFrequency({ bands }: { bands: Profile["bands"] }) {
   const totals = PURCHASE_FREQUENCY.map((_, index) => bands.reduce((sum, band) => sum + band.counts[index], 0));
   return <table className="w-full table-fixed border-separate border-spacing-0 text-right text-xs tabular-nums" aria-label="Clientes por meses de compra de repuestos y parque activo">
     <thead className="text-[11px] text-muted-foreground sm:text-xs"><tr>
-      <th scope="col" className="w-[31%] p-1.5 text-left font-medium">Parque activo</th>
+      <th scope="col" rowSpan={2} className="w-[31%] p-1.5 text-left font-medium">Tamaño del parque</th>
+      <th colSpan={3} className="p-1.5 text-center font-semibold">Meses distintos en los que compraron repuestos</th>
+      <th scope="col" rowSpan={2} className="w-[17%] p-1.5 font-semibold">Total clientes</th>
+    </tr><tr>
       {PURCHASE_FREQUENCY.map((label, index) => <th key={label} scope="col" className={cn("p-1.5 text-center font-medium", frequencyColors[index])}>{label}</th>)}
-      <th scope="col" className="p-1.5 font-semibold">Total</th>
     </tr></thead>
     <tbody>{bands.map(band => <tr key={band.label}>
       <th scope="row" className="h-10 border-t px-1.5 text-left font-medium">{band.label}</th>
@@ -78,31 +80,78 @@ export function PurchaseFrequency({ bands }: { bands: Profile["bands"] }) {
 
 export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
   const latest = trend.at(-1);
-  const series = trend.map(row => ({ name: MONTHS[Number(row.month.slice(5, 7)) - 1], clients: row.clients }));
-  return <div className="h-full min-h-0" role="img" aria-label={series.map(row => `${row.name}: ${row.clients} clientes`).join(", ")}>
-    <div className="mb-2 text-xs text-muted-foreground"><strong className="mr-1 text-base text-foreground">{number.format(latest?.clients ?? 0)}</strong>clientes al corte</div>
-    <div className="h-[12.5rem] min-w-0">
+  const series = trend.map(row => ({ ...row, name: MONTHS[Number(row.month.slice(5, 7)) - 1], served: -row.served, adjusted: -row.adjusted }));
+  const flows = [
+    { key: "entered", label: "Entraron al grupo", color: primary },
+    { key: "served", label: "Salieron por atención", color: "hsl(200 40% 43%)" },
+    { key: "adjusted", label: "Salieron por ajuste neto", color: "hsl(38 52% 48%)" },
+  ] as const;
+  const tick = { fontSize: 11, fill: "hsl(var(--muted-foreground))" };
+  const margin = { top: 6, right: 12, bottom: 0, left: 0 };
+  return <div className="min-w-0">
+    <div className="mb-2 text-xs text-muted-foreground"><strong className="mr-1 text-base text-foreground">{number.format(latest?.clients ?? 0)}</strong>clientes sin servicio al corte</div>
+    <div className="h-[9rem] min-w-0">
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={series} margin={{ top: 6, right: 12, bottom: 0, left: 0 }}>
+        <LineChart data={series} margin={margin}>
           <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-          <XAxis dataKey="name" tickLine={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} minTickGap={12} />
-          <YAxis domain={[0, "auto"]} allowDecimals={false} width={36} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
-          <Line type="linear" dataKey="clients" stroke={primary} strokeWidth={2.5} dot={{ r: 2.5, fill: primary }} activeDot={false} isAnimationActive={false} />
+          <XAxis dataKey="name" scale="band" hide />
+          <YAxis domain={[0, "auto"]} allowDecimals={false} width={34} tickLine={false} axisLine={false} tick={tick} />
+          <Tooltip formatter={value => [number.format(Number(value)), "Sin servicio al corte"]} />
+          <Line name="Sin servicio al corte" type="linear" dataKey="clients" stroke={primary} strokeWidth={2.5} dot={{ r: 2.5, fill: primary }} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </div>
+    <div className="mt-4 text-xs font-medium">Movimientos del mes</div>
+    <div className="h-[8rem] min-w-0">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={series} margin={margin} stackOffset="sign">
+          <XAxis dataKey="name" tickLine={false} tick={tick} minTickGap={8} />
+          <YAxis allowDecimals={false} width={34} tickLine={false} axisLine={false} tick={tick} />
+          <ReferenceLine y={0} stroke="hsl(var(--border))" />
+          <Tooltip formatter={value => number.format(Math.abs(Number(value)))} />
+          {flows.map(flow => <Bar key={flow.key} dataKey={flow.key} name={flow.label} fill={flow.color} stackId="movimientos" maxBarSize={24} isAnimationActive={false} />)}
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+    <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+      {flows.map(flow => <li key={flow.key} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ background: flow.color }} />{flow.label}</li>)}
+    </ul>
   </div>;
 }
 
 export function BranchOpportunities({ branches }: { branches: Profile["branches"] }) {
-  return <dl aria-label="Clientes compradores de repuestos sin servicio por sucursal">
-    {branches.map(branch => {
-      const share = branch.open / branch.buyers;
-      return <div key={branch.label} className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)_6.5rem] items-center gap-2 border-b py-1.5 text-xs sm:grid-cols-[7rem_minmax(0,1fr)_8rem] sm:gap-3">
-        <dt className="font-medium">{branch.label}</dt>
-        <dd className="h-2 rounded-full bg-muted" aria-hidden="true"><div className="h-full rounded-full bg-primary" style={{ width: `${share * 100}%` }} /></dd>
-        <dd className="text-right tabular-nums"><strong>{number.format(branch.open)} de {number.format(branch.buyers)}</strong><span className="text-muted-foreground"> · {percent.format(share)}</span></dd>
-      </div>;
-    })}
-  </dl>;
+  const total = { label: "Total", parkClients: 0, buyers: 0, open: 0 };
+  for (const branch of branches) {
+    total.parkClients += branch.parkClients;
+    total.buyers += branch.buyers;
+    total.open += branch.open;
+  }
+  const row = (branch: typeof total) => {
+    const share = branch.buyers ? branch.open / branch.buyers : null;
+    return <tr key={branch.label} className="border-t">
+      <th scope="row" className="px-1 py-2 text-left font-medium">{branch.label}</th>
+      <td className="px-1 py-2">{number.format(branch.parkClients)}</td>
+      <td className="px-1 py-2">{number.format(branch.buyers)}</td>
+      <td className="px-1 py-2">{number.format(branch.open)}</td>
+      <td className="px-1 py-2">
+        <div className="flex items-center justify-end gap-2">
+          <span className="hidden h-1.5 max-w-20 flex-1 rounded-full bg-muted sm:block" aria-hidden="true">
+            <span className="block h-full rounded-full bg-primary" style={{ width: `${(share ?? 0) * 100}%` }} />
+          </span>
+          <span className="min-w-9">{share === null ? "—" : percent.format(share)}</span>
+        </div>
+      </td>
+    </tr>;
+  };
+  return <table className="w-full table-fixed text-right text-xs tabular-nums" aria-label="Clientes del parque activo por sucursal">
+    <thead className="text-[11px] text-muted-foreground sm:text-xs"><tr>
+      <th scope="col" className="w-1/4 px-1 pb-2 text-left font-medium">Sucursal</th>
+      <th scope="col" className="w-[16%] px-1 pb-2 font-medium">Con máquinas</th>
+      <th scope="col" className="w-[21%] px-1 pb-2 font-medium">Compraron repuestos</th>
+      <th scope="col" className="w-[15%] px-1 pb-2 font-medium">Sin servicio</th>
+      <th scope="col" className="px-1 pb-2 font-medium">% sin servicio</th>
+    </tr></thead>
+    <tbody>{branches.map(row)}</tbody>
+    <tfoot className="bg-muted/45 font-semibold">{row(total)}</tfoot>
+  </table>;
 }
