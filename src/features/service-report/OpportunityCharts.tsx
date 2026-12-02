@@ -97,17 +97,22 @@ export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
           <XAxis dataKey="name" tickLine={false} tick={tick} minTickGap={5} />
           <YAxis domain={[0, "auto"]} allowDecimals={false} width={34} tickLine={false} axisLine={false} tick={tick} />
           <Tooltip cursor={{ fill: "hsl(var(--muted) / 0.35)" }} content={({ active, label }) => {
-            const row = active ? series.find(item => item.name === label) : undefined;
+            const index = active ? series.findIndex(item => item.name === label) : -1;
+            const row = series[index];
             if (!row) return null;
+            const previous = series[index - 1];
             return <div className="rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-sm">
-              <p className="mb-1 font-semibold">{row.name} · acumulado al corte</p>
+              <p className="mb-1 font-semibold">{row.name} · {previous ? "acumulado al corte" : "primer corte del año"}</p>
               <p>{number.format(row.buyers)} compradores de repuestos</p>
               <p>{number.format(row.buyers - row.clients)} con servicio registrado</p>
               <p>{number.format(row.clients)} sin servicio registrado</p>
-              <p className="mt-2 border-t pt-1 font-medium">Movimientos del mes</p>
-              <p>+{number.format(row.entered)} por compras</p>
-              <p>−{number.format(row.served)} por atención</p>
-              <p>−{number.format(row.adjusted)} por ajustes de compras</p>
+              {previous && <>
+                <p className="mt-2 border-t pt-1 font-medium">Cambios frente al corte de {previous.name}</p>
+                {row.entered > 0 && <p>+{number.format(row.entered)} se sumaron al grupo sin servicio</p>}
+                {row.served > 0 && <p>−{number.format(row.served)} recibieron servicio</p>}
+                {row.adjusted > 0 && <p>−{number.format(row.adjusted)} por ajustes de compras</p>}
+                {!row.entered && !row.served && !row.adjusted && <p>Sin entradas ni salidas</p>}
+              </>}
             </div>;
           }} />
           <Bar dataKey="buyers" name="Compradores de repuestos" fill={buyersColor} fillOpacity={0.45} maxBarSize={32} isAnimationActive={false} />
