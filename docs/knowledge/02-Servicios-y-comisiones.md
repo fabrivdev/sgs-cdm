@@ -2,7 +2,7 @@
 
 ## Informe
 
-`/servicios/informe` reúne Servicios, Órdenes, Atención de posventa y Oportunidades. Usa el acceso gerencial de Órdenes de servicio. La pestaña financiera requiere el permiso de Ventas de Servicios. Cobertura consulta el parque activo según los permisos de Parque y Repuestos.
+`/servicios/informe` reúne Servicios, Órdenes, Atención y Oportunidades. Usa el acceso gerencial de Órdenes de servicio. La pestaña financiera requiere el permiso de Ventas de Servicios. Cobertura consulta el parque activo según los permisos de Parque y Repuestos.
 
 Oportunidades usa la cobertura compartida y el parque activo actual. Continuidad del servicio compara al mismo corte los clientes con y sin servicio el año anterior. El flujo separa el primer servicio registrado, los recuperados con última atención anterior al año previo y los atendidos después del corte de ese año. Los porcentajes se calculan sobre cada grupo de origen. Usa propietarios con cobertura verificable en ambos cortes y el historial disponible por chasis del parque activo. La migración 20261202120000 agrega la consulta de última atención previa sin leer facturación. Si falla, el flujo conserva el total de atendidos sin clasificarlo como primer servicio o recuperado. La fuente reconoce la apertura histórica de OS cerradas cuando falta la fecha de cierre y las jornadas completadas admitidas por el contrato de cobertura.
 

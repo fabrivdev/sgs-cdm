@@ -267,7 +267,7 @@ export default function ServiceReport() {
       <PageHeader title="Informe" tabs={<TabsList aria-label="Vistas del informe de servicios">
         {canBill && <TabsTrigger value="servicios">Servicios</TabsTrigger>}
         <TabsTrigger value="ordenes">Órdenes</TabsTrigger>
-        <TabsTrigger value="posventa">Atención de posventa</TabsTrigger>
+        <TabsTrigger value="posventa">Atención</TabsTrigger>
         <TabsTrigger value="oportunidades">Oportunidades</TabsTrigger>
       </TabsList>} />
       <FiltersBar mobileContext={year + " · " + cutoff}
