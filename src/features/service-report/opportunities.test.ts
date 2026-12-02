@@ -49,9 +49,7 @@ it("reconciles frequency, the monthly trend and branch coverage with active owne
   }, park, equipment);
   expect(result).toMatchObject({ clients: 2, repeat: 1 });
   expect(result.bands.map(band => band.counts)).toEqual([[1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 0]]);
-  expect(result.trend.map(row => [row.clients, row.entered, row.served, row.adjusted])).toEqual([
-    [4, 4, 0, 0], [3, 0, 1, 0], [3, 0, 0, 0], [3, 0, 0, 0], [3, 0, 0, 0], [2, 0, 0, 1],
-  ]);
+  expect(result.trend.map(row => row.clients)).toEqual([4, 3, 3, 3, 3, 2]);
   expect(result.trend.map(row => row.buyers)).toEqual([4, 4, 4, 4, 4, 3]);
   expect(result.branches).toEqual([
     { label: "Misiones", parkClients: 1, buyers: 1, open: 1 },

@@ -4,6 +4,7 @@ import { MONTHS } from "./model";
 import { PURCHASE_FREQUENCY, type customerTransitions, type partsOpportunityFrequency } from "./opportunities";
 
 const number = new Intl.NumberFormat("es-PY");
+const signedNumber = new Intl.NumberFormat("es-PY", { signDisplay: "exceptZero" });
 const percent = new Intl.NumberFormat("es-PY", { style: "percent", maximumFractionDigits: 1 });
 const primary = "hsl(var(--primary))";
 type Profile = ReturnType<typeof partsOpportunityFrequency>;
@@ -106,21 +107,13 @@ export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
             const row = series[index];
             if (!row) return null;
             const previous = series[index - 1];
+            const change = previous ? row.clients - previous.clients : 0;
             return <div className="rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-sm">
               <p className="mb-1 font-semibold">{row.name} · {previous ? "acumulado al corte" : "primer corte del año"}</p>
-              <p>{number.format(row.buyers)} compradores de repuestos</p>
-              <p>{number.format(row.buyers - row.clients)} con servicio registrado</p>
-              <p>{number.format(row.clients)} sin servicio registrado</p>
-              {previous && <>
-                <p className="mt-2 border-t pt-1 font-medium">Cambios frente al corte de {previous.name}</p>
-                {row.clients !== previous.clients && <p className="font-medium">
-                  {row.clients > previous.clients ? "+" : "−"}{number.format(Math.abs(row.clients - previous.clients))} en el saldo sin servicio
-                </p>}
-                {row.entered > 0 && <p>+{number.format(row.entered)} se sumaron al grupo sin servicio</p>}
-                {row.served > 0 && <p>−{number.format(row.served)} recibieron servicio</p>}
-                {row.adjusted > 0 && <p>−{number.format(row.adjusted)} por ajustes de compras</p>}
-                {!row.entered && !row.served && !row.adjusted && <p>Sin entradas ni salidas</p>}
-              </>}
+              <p><strong>{number.format(row.clients)} sin servicio</strong> de {number.format(row.buyers)} compradores</p>
+              {previous && <p className="mt-1 text-muted-foreground">
+                {change ? `${signedNumber.format(change)} clientes` : "Sin variación"} vs. {previous.name}
+              </p>}
             </div>;
           }} />
           <Bar dataKey="buyers" name="Compradores de repuestos" fill={buyersColor} fillOpacity={0.45} maxBarSize={32} isAnimationActive={false} />
