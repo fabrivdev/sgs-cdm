@@ -102,6 +102,8 @@ export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
           <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
           <XAxis dataKey="name" tickLine={false} tick={tick} minTickGap={5} />
           <YAxis domain={[0, "auto"]} allowDecimals={false} width={34} tickLine={false} axisLine={false} tick={tick} />
+          <YAxis yAxisId="withoutService" orientation="right" reversed domain={[0, "auto"]}
+            allowDecimals={false} interval={0} width={32} tickLine={false} axisLine={false} tick={tick} />
           <Tooltip cursor={{ fill: "hsl(var(--muted) / 0.35)" }} content={({ active, label }) => {
             const index = active ? series.findIndex(item => item.name === label) : -1;
             const row = series[index];
@@ -117,12 +119,12 @@ export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
             </div>;
           }} />
           <Bar dataKey="buyers" name="Compradores de repuestos" fill={buyersColor} fillOpacity={0.45} maxBarSize={32} isAnimationActive={false} />
-          <Line dataKey="clients" name="Compradores sin servicio" type="linear" stroke={balanceColor} strokeWidth={1.5}
+          <Line yAxisId="withoutService" dataKey="clients" name="Compradores sin servicio" type="linear" stroke={balanceColor} strokeWidth={1.5}
             dot={{ r: 2, fill: balanceColor }} isAnimationActive={false} />
           {series.map(({ name, clients, previousClients }) => {
             if (previousClients === undefined || clients === previousClients) return null;
             const fill = clients > previousClients ? increaseColor : decreaseColor;
-            return <ReferenceArea key={name} isFront x1={name} x2={name} y1={previousClients} y2={clients}
+            return <ReferenceArea key={name} yAxisId="withoutService" isFront x1={name} x2={name} y1={previousClients} y2={clients}
               shape={({ x, y, width, height }: { x?: number; y?: number; width?: number; height?: number }) => {
                 if (x === undefined || y === undefined || width === undefined || height === undefined) return <g />;
                 const markWidth = Math.min(12, width * 0.6);
@@ -136,8 +138,8 @@ export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
       </ResponsiveContainer>
     </div>
     <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-sm opacity-60" style={{ background: buyersColor }} />Compradores de repuestos</li>
-      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3 rounded-full bg-muted-foreground" />Compradores sin servicio</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-sm opacity-60" style={{ background: buyersColor }} />Compradores de repuestos <span>· eje izq.</span></li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3 rounded-full bg-muted-foreground" />Compradores sin servicio <span>· eje der. invertido</span></li>
       <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-1.5 rounded-sm" style={{ background: increaseColor }} />Más sin servicio</li>
       <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-1.5 rounded-sm" style={{ background: decreaseColor }} />Menos sin servicio</li>
     </ul>
