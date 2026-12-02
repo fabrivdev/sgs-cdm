@@ -1,4 +1,4 @@
-import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn } from "@/lib/utils";
 import { MONTHS } from "./model";
 import { PURCHASE_FREQUENCY, type customerTransitions, type partsOpportunityFrequency } from "./opportunities";
@@ -80,8 +80,13 @@ export function PurchaseFrequency({ bands }: { bands: Profile["bands"] }) {
 
 export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
   const latest = trend.at(-1);
-  const series = trend.map(row => ({ ...row, name: MONTHS[Number(row.month.slice(5, 7)) - 1] }));
+  const series = trend.map((row, index) => ({ ...row, name: MONTHS[Number(row.month.slice(5, 7)) - 1],
+    previousClients: trend[index - 1]?.clients,
+  }));
   const buyersColor = "hsl(200 25% 60%)";
+  const balanceColor = "hsl(var(--muted-foreground))";
+  const increaseColor = "hsl(146 65% 34%)";
+  const decreaseColor = "hsl(var(--destructive))";
   const tick = { fontSize: 11, fill: "hsl(var(--muted-foreground))" };
   return <div className="min-w-0">
     <p className="mb-2 flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground">
@@ -108,6 +113,9 @@ export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
               <p>{number.format(row.clients)} sin servicio registrado</p>
               {previous && <>
                 <p className="mt-2 border-t pt-1 font-medium">Cambios frente al corte de {previous.name}</p>
+                {row.clients !== previous.clients && <p className="font-medium">
+                  {row.clients > previous.clients ? "+" : "−"}{number.format(Math.abs(row.clients - previous.clients))} en el saldo sin servicio
+                </p>}
                 {row.entered > 0 && <p>+{number.format(row.entered)} se sumaron al grupo sin servicio</p>}
                 {row.served > 0 && <p>−{number.format(row.served)} recibieron servicio</p>}
                 {row.adjusted > 0 && <p>−{number.format(row.adjusted)} por ajustes de compras</p>}
@@ -116,14 +124,29 @@ export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
             </div>;
           }} />
           <Bar dataKey="buyers" name="Compradores de repuestos" fill={buyersColor} fillOpacity={0.45} maxBarSize={32} isAnimationActive={false} />
-          <Line dataKey="clients" name="Compradores sin servicio" type="linear" stroke={primary} strokeWidth={2.5}
-            dot={{ r: 2.5, fill: primary }} isAnimationActive={false} />
+          <Line dataKey="clients" name="Compradores sin servicio" type="linear" stroke={balanceColor} strokeWidth={1.5}
+            dot={{ r: 2, fill: balanceColor }} isAnimationActive={false} />
+          {series.map(({ name, clients, previousClients }) => {
+            if (previousClients === undefined || clients === previousClients) return null;
+            const fill = clients > previousClients ? increaseColor : decreaseColor;
+            return <ReferenceArea key={name} isFront x1={name} x2={name} y1={previousClients} y2={clients}
+              shape={({ x, y, width, height }: { x?: number; y?: number; width?: number; height?: number }) => {
+                if (x === undefined || y === undefined || width === undefined || height === undefined) return <g />;
+                const markWidth = Math.min(12, width * 0.6);
+                const markHeight = Math.max(3, height);
+                return <rect x={x + (width - markWidth) / 2} y={y - (markHeight - height) / 2}
+                  width={markWidth} height={markHeight} rx={1} fill={fill} pointerEvents="none"
+                  aria-hidden="true" className="opportunity-month-change" />;
+              }} />;
+          })}
         </ComposedChart>
       </ResponsiveContainer>
     </div>
     <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-sm opacity-60" style={{ background: buyersColor }} />Compradores de repuestos</li>
-      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3 rounded-full bg-primary" />Compradores sin servicio</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3 rounded-full bg-muted-foreground" />Compradores sin servicio</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-1.5 rounded-sm" style={{ background: increaseColor }} />Más sin servicio</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-1.5 rounded-sm" style={{ background: decreaseColor }} />Menos sin servicio</li>
     </ul>
   </div>;
 }
