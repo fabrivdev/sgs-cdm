@@ -59,13 +59,13 @@ function OpportunityBubbles({ bubbles }: { bubbles: ReturnType<typeof partsOppor
   const maxMonths = Math.max(1, ...bubbles.map(row => row.months));
   const maxClients = Math.max(1, ...bubbles.map(row => row.clients));
   const rows = new Map(bubbles.map(bubble => [`${bubble.band}:${bubble.months}`, bubble.clients]));
-  const maxSize = Math.min(38, 225 / maxMonths);
+  const maxSize = Math.min(34, 188 / maxMonths);
   return <div className="min-w-0">
     <div className="mb-1 text-[11px] text-muted-foreground">Meses con compra de repuestos</div>
     <table className="w-full table-fixed text-center text-xs tabular-nums" aria-label="Clientes por parque activo y frecuencia de compra">
       <thead className="sr-only"><tr><th scope="col">Meses con compra</th>{PARK_BANDS.map(band => <th scope="col" key={band}>{band} máquinas</th>)}</tr></thead>
       <colgroup><col className="w-7" />{PARK_BANDS.map(band => <col key={band} />)}</colgroup>
-      <tbody>{Array.from({ length: maxMonths }, (_, i) => maxMonths - i).map(months => <tr key={months} style={{ height: Math.max(21, Math.min(42, 240 / maxMonths)) }}>
+      <tbody>{Array.from({ length: maxMonths }, (_, i) => maxMonths - i).map(months => <tr key={months} className="text-[11px]" style={{ height: Math.max(16, Math.min(37, 196 / maxMonths)) }}>
         <th scope="row" className="text-right font-normal text-muted-foreground"><span className="pr-2">{months}</span></th>
         {PARK_BANDS.map((band, index) => {
           const count = rows.get(`${index}:${months}`);
