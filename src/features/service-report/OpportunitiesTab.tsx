@@ -3,16 +3,16 @@ import { useQuery } from "@tanstack/react-query";
 import { KpiItem, KpiStrip, Panel, SectionHeader } from "@/components/layout/AppPrimitives";
 import { loadUnifiedCoverage } from "@/lib/unifiedCoverage";
 import { cn } from "@/lib/utils";
-import { customerTransitions, loadOpportunityPark, opportunityParkSize, PARK_BANDS, partsOpportunityBubbles, RELATIONSHIP } from "./opportunities";
+import { customerTransitions, loadOpportunityPark, opportunityParkSize, partsOpportunityFrequency, PURCHASE_FREQUENCY } from "./opportunities";
 import type { ReportWindow } from "./model";
 
 const whole = new Intl.NumberFormat("es-PY");
-const ratio = new Intl.NumberFormat("es-PY", { style: "percent", maximumFractionDigits: 0 });
+const ratio = new Intl.NumberFormat("es-PY", { style: "percent", maximumFractionDigits: 1 });
 const shortDate = (value: string) => value.slice(5).split("-").reverse().join("/");
-const labels = ["Sin actividad", "Repuestos", "Servicio", "Ambos"];
+const frequencyColors = ["bg-slate-400/65", "bg-sky-600/75", "bg-primary"];
 
 function ChartPanel({ title, caption, children, empty }: { title: string; caption: string; children?: ReactNode; empty: string }) {
-  return <Panel className="flex h-[25rem] flex-col">
+  return <Panel className="flex h-[22rem] flex-col">
     <SectionHeader title={title} />
     <p className="mb-3 text-xs text-muted-foreground">{caption}</p>
     {children ? <div className="min-h-0 flex-1 overflow-auto">{children}</div> :
@@ -20,67 +20,64 @@ function ChartPanel({ title, caption, children, empty }: { title: string; captio
   </Panel>;
 }
 
-function TransitionMatrix({ matrix, prior, current }: { matrix: number[][]; prior: string; current: string }) {
-  return <div>
-    <table className="w-full table-fixed border-separate border-spacing-1 text-center text-[10px] tabular-nums sm:text-xs" aria-label="Transiciones de posventa">
-      <thead>
-        <tr><th scope="col" rowSpan={2} className="align-bottom text-left text-muted-foreground">{prior} ↓</th>
-          <th scope="colgroup" colSpan={4} className="text-muted-foreground">{current}</th></tr>
-        <tr>{labels.map((label, index) => <th key={label} title={RELATIONSHIP[index]} scope="col" className="break-words px-0.5 pb-1 font-medium">{label}</th>)}</tr>
-      </thead>
-      <tbody>{matrix.map((row, from) => {
-        const sum = row.reduce((total, count) => total + count, 0);
-        return <tr key={labels[from]}>
-          <th scope="row" className="break-words text-left font-medium" title={RELATIONSHIP[from]}>{labels[from]}</th>
-          {row.map((count, to) => {
-            const gain = from < 2 && to >= 2;
-            const loss = from >= 2 && to < 2;
-            const share = sum ? count / sum : 0;
-            const fill = gain ? "var(--primary)" : loss ? "37 90% 55%" : "var(--muted-foreground)";
-            return <td key={labels[to]} className="h-10 rounded px-0.5 sm:h-12"
-              style={{ backgroundColor: `hsl(${fill} / ${count ? 0.10 + share * 0.26 : 0.035})` }}
-              aria-label={`${RELATIONSHIP[from]} a ${RELATIONSHIP[to]}: ${whole.format(count)} clientes, ${ratio.format(share)} de la fila`}>
-              {count ? <><strong className="block text-sm">{whole.format(count)}</strong><span className="text-[10px] text-muted-foreground">{ratio.format(share)}</span></> :
-                <span className="text-muted-foreground">—</span>}
-            </td>;
-          })}
-        </tr>;
-      })}</tbody>
-    </table>
-    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-      <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-primary/35" />Sumaron servicio</span>
-      <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-amber-400/35" />Sin servicio este año</span>
-      <span>% sobre cada fila</span>
-    </div>
+function ServiceContinuity({ report, priorYear }: { report: ReturnType<typeof customerTransitions>; priorYear: string }) {
+  const cohorts = [
+    { label: `Con servicio en ${priorYear}`, yes: report.stayed, no: report.lost, yesLabel: "Mantuvieron el servicio", noLabel: "Sin servicio este año", noColor: "bg-amber-500/65" },
+    { label: `Sin servicio en ${priorYear}`, yes: report.gained, no: report.neither, yesLabel: "Sumaron servicio", noLabel: "Siguen sin servicio", noColor: "bg-muted-foreground/30" },
+  ];
+  return <div className="grid h-full content-start gap-3 pt-1 sm:gap-4">
+    {cohorts.map(cohort => {
+      const base = cohort.yes + cohort.no;
+      const share = base ? cohort.yes / base : 0;
+      const displayShare = Math.round(share * 1000) / 1000;
+      return <div key={cohort.label} className="rounded-md border px-3 py-3">
+        <div className="mb-2 flex items-baseline justify-between gap-2 text-xs">
+          <h3 className="font-semibold">{cohort.label}</h3>
+          <span className="text-muted-foreground">{whole.format(base)} clientes</span>
+        </div>
+        {base ? <>
+          <div className="flex h-3 overflow-hidden rounded bg-muted" aria-hidden="true">
+            <span className="bg-primary" style={{ width: `${share * 100}%` }} />
+            <span className={cohort.noColor} style={{ width: `${(1 - share) * 100}%` }} />
+          </div>
+          <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
+            <div>
+              <dt className="flex items-baseline gap-1.5"><span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-sm bg-primary" />{cohort.yesLabel}</dt>
+              <dd className="font-semibold tabular-nums">{whole.format(cohort.yes)} <span className="font-normal text-muted-foreground">· {ratio.format(displayShare)}</span></dd>
+            </div>
+            <div>
+              <dt className="flex items-baseline gap-1.5"><span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-sm", cohort.noColor)} />{cohort.noLabel}</dt>
+              <dd className="font-semibold tabular-nums">{whole.format(cohort.no)} <span className="font-normal text-muted-foreground">· {ratio.format(1 - displayShare)}</span></dd>
+            </div>
+          </dl>
+        </> : <p className="py-2 text-xs text-muted-foreground">Sin clientes en este grupo.</p>}
+      </div>;
+    })}
   </div>;
 }
 
-function OpportunityBubbles({ bubbles }: { bubbles: ReturnType<typeof partsOpportunityBubbles>["bubbles"] }) {
-  const maxMonths = Math.max(1, ...bubbles.map(row => row.months));
-  const maxClients = Math.max(1, ...bubbles.map(row => row.clients));
-  const rows = new Map(bubbles.map(bubble => [`${bubble.band}:${bubble.months}`, bubble.clients]));
-  const maxSize = Math.min(34, 188 / maxMonths);
-  return <div className="min-w-0">
-    <div className="mb-1 text-[11px] text-muted-foreground">Meses con compra de repuestos</div>
-    <table className="w-full table-fixed text-center text-xs tabular-nums" aria-label="Clientes por parque activo y frecuencia de compra">
-      <thead className="sr-only"><tr><th scope="col">Meses con compra</th>{PARK_BANDS.map(band => <th scope="col" key={band}>{band} máquinas</th>)}</tr></thead>
-      <colgroup><col className="w-7" />{PARK_BANDS.map(band => <col key={band} />)}</colgroup>
-      <tbody>{Array.from({ length: maxMonths }, (_, i) => maxMonths - i).map(months => <tr key={months} className="text-[11px]" style={{ height: Math.max(16, Math.min(37, 196 / maxMonths)) }}>
-        <th scope="row" className="text-right font-normal text-muted-foreground"><span className="pr-2">{months}</span></th>
-        {PARK_BANDS.map((band, index) => {
-          const count = rows.get(`${index}:${months}`);
-            const size = count ? Math.max(9, maxSize * Math.sqrt(count / maxClients)) : 0;
-          return <td key={band} className="border-b border-l border-border/65" aria-label={count ? `${whole.format(count)} clientes, ${band} máquinas, ${months} meses con compra` : undefined}>
-            {count && <span className={cn("mx-auto grid place-items-center rounded-full bg-primary/25 text-[9px] font-semibold leading-none", count === maxClients && "bg-primary/45")}
-              style={{ width: size, height: size }}>{whole.format(count)}</span>}
-          </td>;
-        })}
-      </tr>)}</tbody>
-      <tfoot><tr><td />{PARK_BANDS.map(band => <td key={band} className="pt-1 text-muted-foreground">{band}</td>)}</tr></tfoot>
-    </table>
-    <div className="mt-2 flex flex-wrap justify-between gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-      <span>Máquinas activas por cliente</span><span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-primary/35" />Clientes por burbuja</span>
+function PurchaseFrequency({ bands }: { bands: ReturnType<typeof partsOpportunityFrequency>["bands"] }) {
+  const scale = Math.max(1, ...bands.map(band => band.total));
+  return <div>
+    <div className="mb-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      {PURCHASE_FREQUENCY.map((label, index) => <span key={label} className="inline-flex items-center gap-1.5">
+        <span className={cn("h-2.5 w-2.5 rounded-sm", frequencyColors[index])} />{label}
+      </span>)}
     </div>
+    <dl aria-label="Meses de compra por tamaño del parque">
+      {bands.map(band => <div key={band.label} className="grid min-h-12 grid-cols-[5.75rem_minmax(0,1fr)_4.75rem] items-center gap-2 border-t py-2 text-xs sm:grid-cols-[7rem_minmax(0,1fr)_5.75rem] sm:gap-3">
+        <dt className="font-medium">{band.label}</dt>
+        <dd className="flex h-5 overflow-hidden rounded bg-muted"
+          aria-label={band.counts.map((count, index) => `${PURCHASE_FREQUENCY[index]}: ${whole.format(count)} clientes`).join(", ")}>
+          {band.counts.map((count, index) => count > 0 && <span key={PURCHASE_FREQUENCY[index]}
+            className={cn("grid h-full place-items-center overflow-hidden text-[10px] font-semibold", frequencyColors[index], index > 0 && "text-white")}
+            style={{ width: `${count / scale * 100}%` }} title={`${PURCHASE_FREQUENCY[index]} · ${whole.format(count)} clientes`}>
+            {count / scale >= 0.13 && whole.format(count)}
+          </span>)}
+        </dd>
+        <dd className="text-right font-semibold tabular-nums">{whole.format(band.total)} clientes</dd>
+      </div>)}
+    </dl>
   </div>;
 }
 
@@ -96,7 +93,7 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
   const parkSize = useMemo(() => park.data && opportunityParkSize(park.data), [park.data]);
   const transitions = useMemo(() => currentData.data && previousData.data && parkSize && customerTransitions(currentData.data, previousData.data, parkSize),
     [currentData.data, previousData.data, parkSize]);
-  const opportunities = useMemo(() => currentData.data && parkSize && partsOpportunityBubbles(currentData.data, parkSize), [currentData.data, parkSize]);
+  const opportunities = useMemo(() => currentData.data && parkSize && partsOpportunityFrequency(currentData.data, parkSize), [currentData.data, parkSize]);
   const comparable = transitions && transitions.previousServices > 0 ? transitions : undefined;
   const priorYear = previous.from.slice(0, 4);
   const currentYear = current.from.slice(0, 4);
@@ -110,13 +107,13 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
         detail={opportunities?.clients ? `${whole.format(opportunities.repeat)} compraron en varios meses` : undefined} />
     </KpiStrip>
     <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-      <ChartPanel title="Transición de clientes" caption={`${priorYear} vs. ${currentYear} · al ${shortDate(current.to)}`}
+      <ChartPanel title="Continuidad del servicio" caption={`${priorYear} → ${currentYear} · mismo corte al ${shortDate(current.to)}`}
         empty={previousData.isError || currentData.isError || park.isError ? "No se pudo comprobar la cobertura de ambos períodos." : transitions ? "Sin base histórica de servicio comparable al corte." : "Cargando cobertura…"}>
-        {comparable && <TransitionMatrix matrix={comparable.matrix} prior={priorYear} current={currentYear} />}
+        {comparable && <ServiceContinuity report={comparable} priorYear={priorYear} />}
       </ChartPanel>
-      <ChartPanel title="Compra de repuestos sin servicio" caption={`Clientes del parque activo · ${currentYear} al ${shortDate(current.to)}`}
+      <ChartPanel title="Frecuencia de compra sin servicio" caption={`Clientes que compraron repuestos · ${currentYear} al ${shortDate(current.to)}`}
         empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : opportunities ? "Sin clientes con esta condición." : "Cargando cobertura…"}>
-        {!!opportunities?.bubbles.length && <OpportunityBubbles bubbles={opportunities.bubbles} />}
+        {!!opportunities?.clients && <PurchaseFrequency bands={opportunities.bands} />}
       </ChartPanel>
     </div>
   </>;

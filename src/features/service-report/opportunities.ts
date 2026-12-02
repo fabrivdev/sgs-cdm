@@ -19,8 +19,8 @@ export async function loadOpportunityPark(signal: AbortSignal) {
   }
 }
 
-export const RELATIONSHIP = ["Sin actividad", "Solo repuestos", "Solo servicio", "Repuestos y servicio"] as const;
-export const PARK_BANDS = ["1", "2", "3–4", "5–9", "10+"] as const;
+const PARK_BANDS = ["1 máquina", "2–4 máquinas", "5–9 máquinas", "10+ máquinas"] as const;
+export const PURCHASE_FREQUENCY = ["1 mes", "2–3 meses", "4 meses o más"] as const;
 
 export function opportunityParkSize(park: ParkRow[]) {
   const byChassis = new Map<string, string | null>();
@@ -45,26 +45,23 @@ function periodActivity(coverage: UnifiedCoverage) {
 export function customerTransitions(current: UnifiedCoverage, previous: UnifiedCoverage, park: ReadonlyMap<string, number>) {
   const now = periodActivity(current);
   const old = periodActivity(previous);
-  const group = (id: string, period: typeof now) => Number(period.parts.has(id)) + 2 * Number(period.service.has(id));
-  const matrix = RELATIONSHIP.map(() => RELATIONSHIP.map(() => 0));
-  let clients = 0;
+  let stayed = 0;
   let gained = 0;
   let lost = 0;
-  let previousServices = 0;
+  let neither = 0;
   for (const id of park.keys()) {
     if (!now.owners.has(id) || !old.owners.has(id) || now.uncertain.has(id) || old.uncertain.has(id)) continue;
-    const before = group(id, old);
-    const after = group(id, now);
-    matrix[before][after]++;
-    clients++;
-    if (before >= 2) previousServices++;
-    if (before < 2 && after >= 2) gained++;
-    if (before >= 2 && after < 2) lost++;
+    const before = old.service.has(id);
+    const after = now.service.has(id);
+    if (before && after) stayed++;
+    else if (before) lost++;
+    else if (after) gained++;
+    else neither++;
   }
-  return { clients, gained, lost, previousServices, matrix };
+  return { clients: stayed + lost + gained + neither, stayed, gained, lost, neither, previousServices: stayed + lost };
 }
 
-export function partsOpportunityBubbles(coverage: UnifiedCoverage, park: ReadonlyMap<string, number>) {
+export function partsOpportunityFrequency(coverage: UnifiedCoverage, park: ReadonlyMap<string, number>) {
   const { parts, service, uncertain } = periodActivity(coverage);
   const eligible = new Set([...parts].filter(id => park.has(id) && !service.has(id) && !uncertain.has(id)));
   const monthly = new Map<string, Map<string, number>>();
@@ -75,17 +72,16 @@ export function partsOpportunityBubbles(coverage: UnifiedCoverage, park: Readonl
     months.set(month, (months.get(month) ?? 0) + Math.round(amount * 100));
     monthly.set(id, months);
   }
-  const bubbles = new Map<string, { band: number; months: number; clients: number }>();
+  const bands = PARK_BANDS.map(label => ({ label, total: 0, counts: [0, 0, 0] }));
   let repeat = 0;
   for (const [id, monthTotals] of monthly) {
     const months = [...monthTotals.values()].filter(amount => amount > 0).length;
+    if (!months) continue;
     const count = park.get(id)!;
-    const band = count === 1 ? 0 : count === 2 ? 1 : count < 5 ? 2 : count < 10 ? 3 : 4;
-    const key = `${band}:${months}`;
-    const bubble = bubbles.get(key) ?? { band, months, clients: 0 };
-    bubble.clients++;
-    bubbles.set(key, bubble);
+    const band = bands[count === 1 ? 0 : count < 5 ? 1 : count < 10 ? 2 : 3];
+    band.counts[months === 1 ? 0 : months < 4 ? 1 : 2]++;
+    band.total++;
     if (months > 1) repeat++;
   }
-  return { clients: eligible.size, repeat, bubbles: [...bubbles.values()] };
+  return { clients: bands.reduce((sum, band) => sum + band.total, 0), repeat, bands };
 }

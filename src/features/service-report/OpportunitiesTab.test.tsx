@@ -6,7 +6,7 @@ import { OpportunitiesTab } from "./OpportunitiesTab";
 
 afterEach(cleanup);
 
-it("shows the historical transition and the opportunity bubbles without interactive chart controls", () => {
+it("shows the cohort outcome and purchase frequency without interactive chart controls", () => {
   const userId = "test-user";
   const current = { from: "2026-01-01", to: "2026-11-30" };
   const previous = { from: "2025-01-01", to: "2025-11-30" };
@@ -19,12 +19,14 @@ it("shows the historical transition and the opportunity bubbles without interact
   } satisfies Omit<UnifiedCoverage, "version" | "policy">);
   client.setQueryData(["oportunidades-parque-chasis", userId], [{ id: "1", serie: "P43001", cliente_id: "C1" }]);
   render(<QueryClientProvider client={client}><OpportunitiesTab userId={userId} current={current} previous={previous} canSeeParts /></QueryClientProvider>);
-  const first = screen.getByRole("heading", { name: "Transición de clientes" }).closest("section");
-  const second = screen.getByRole("heading", { name: "Compra de repuestos sin servicio" }).closest("section");
-  expect(within(first!).getByRole("cell", { name: /Solo servicio a Solo repuestos: 1 clientes/ })).toBeVisible();
-  expect(within(second!).getByRole("cell", { name: "1 clientes, 1 máquinas, 1 meses con compra" })).toBeVisible();
+  const first = screen.getByRole("heading", { name: "Continuidad del servicio" }).closest("section");
+  const second = screen.getByRole("heading", { name: "Frecuencia de compra sin servicio" }).closest("section");
+  expect(within(first!).getByRole("heading", { name: "Con servicio en 2025" })).toBeVisible();
+  expect(within(first!).getByText("Sin servicio este año")).toBeVisible();
+  expect(within(first!).getByText(/100\s*%/)).toBeVisible();
+  expect(within(second!).getByLabelText("1 mes: 1 clientes, 2–3 meses: 0 clientes, 4 meses o más: 0 clientes")).toBeVisible();
   for (const panel of [first!, second!]) {
-    expect(panel).toHaveClass("h-[25rem]");
+    expect(panel).toHaveClass("h-[22rem]");
     expect(within(panel).queryByRole("link")).not.toBeInTheDocument();
     expect(within(panel).queryByRole("button")).not.toBeInTheDocument();
   }
