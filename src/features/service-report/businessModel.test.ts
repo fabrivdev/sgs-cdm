@@ -1,19 +1,20 @@
 import { expect, it } from "vitest";
-import { equipmentDemand, ledgerCalendarComplete, ledgerTotal, operatingBridge, type LedgerMonth } from "./businessModel";
+import { demandByAge, equipmentDemand, ledgerCalendarComplete, ledgerTotal, operatingComparison, type LedgerMonth } from "./businessModel";
 import type { PreparedOrder } from "./ordersReport";
 
 const month = (mes: string, hasta: string, cuentas: LedgerMonth["cuentas"]): LedgerMonth => ({ mes, desde: mes, hasta, estado: "SIN_CONFIRMAR", cuentas });
 const account = (grupo: LedgerMonth["cuentas"][number]["grupo"], cuenta: string, impacto: number) => ({ grupo, cuenta, impacto, descripcion: cuenta });
 
-it("reconciles every bridge step to the operating result and keeps internal revenue separate", () => {
+it("keeps internal revenue separate and automatically compares complete ledger months", () => {
   const base = month("2026-07-01", "2026-07-31", [account("mo_km", "4", 110.12), account("nomina", "5", -125.12)]);
   const current = month("2026-08-01", "2026-08-31", [account("mo_km", "4", 120.22), account("interno", "4", 30), account("ajustes", "41", -1.10), account("nomina", "5", -112.12)]);
   expect(ledgerTotal(base).result).toBe(-15);
-  expect(ledgerTotal(current)).toMatchObject({ result: 37, externalAfterCosts: 8.10 });
-  const steps = operatingBridge(base, current);
-  expect(steps.find(step => step.group === "nomina")).toMatchObject({ delta: 13, details: [{ code: "5", change: 13 }] });
-  expect(steps.find(step => step.group === "interno")?.delta).toBe(30);
-  expect(steps.at(-1)?.to).toBe(37);
+  expect(ledgerTotal(current)).toMatchObject({ result: 37, external: 120.22, internal: 30, costs: 112.12, adjustments: -1.10 });
+  const partial = month("2026-09-01", "2026-09-15", []);
+  expect(operatingComparison([current, partial, base], 2026)).toEqual({ current, previous: base });
+  expect(operatingComparison([base, partial], 2026)).toEqual({ current: base, previous: undefined });
+  expect(operatingComparison([partial], 2026)).toEqual({ current: partial, previous: undefined });
+  expect(operatingComparison([base], 2025)).toEqual({ current: undefined, previous: undefined });
   expect(ledgerCalendarComplete(current)).toBe(true);
   expect(ledgerCalendarComplete({ ...current, hasta: "2026-08-20" })).toBe(false);
   expect(ledgerCalendarComplete({ ...current, desde: "2026-08-02" })).toBe(false);
@@ -29,7 +30,9 @@ it("uses distinct active chassis, close dates and the time mix in the demand mat
   const rows = [order, { ...order, id: "2" }, { ...order, id: "3", chassis: "X12345" }, { ...order, id: "4", eligibleService: false },
     { ...order, id: "5", closed: "2026-02-01" }, { ...order, id: "6", closed: null }];
   const result = equipmentDemand(park, rows, "2026-01-01", "2026-01-31", 2026, "CLAAS");
-  expect(result).toMatchObject({ machines: 2, attended: 1, excluded: 2 });
-  expect(result.rows[0].cells[0]).toMatchObject({ family: "AXION", age: "0–2 años", machines: 2, attended: 1, withHours: 1, total: 26,
+  expect(result.rows).toHaveLength(1);
+  expect(result.rows[0].cells[0]).toMatchObject({ family: "AXION", age: "0–2 años", machines: 2, attended: 1, total: 26,
     hours: { Cliente: 8, Garantia: 12, Interno: 4, "Agrega al costo": 2 } });
+  expect(demandByAge(result, "all")[0]).toMatchObject({ machines: 2, attended: 1, total: 26 });
+  expect(demandByAge(result, "LEXION").every(row => row.machines === 0)).toBe(true);
 });
