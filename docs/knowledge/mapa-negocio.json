@@ -301,7 +301,7 @@
       "id": "servicios-resultado-operativo",
       "title": "Resultado operativo de Servicios",
       "module": "servicios",
-      "description": "Centro de costo 101002 en USD, del único corte vigente del Mayor. El gráfico compara de forma automática los dos últimos meses con cobertura de calendario completa y muestra el estado de cierre. Los cargos internos, ingresos externos y ajustes tienen grupos propios.",
+      "description": "Centro de costo 101002 en USD, del único corte vigente del Mayor. El gráfico compara de forma automática los dos últimos meses con cobertura de calendario completa y muestra el estado de cierre. Los cargos internos, ingresos externos y ajustes tienen grupos propios. El panel Ver cuentas muestra las cuentas y el período fuente de los dos meses.",
       "tables": ["totvs_mayor_movimientos", "totvs_mayor_cargas", "totvs_mayor_periodos_estado"],
       "related": ["carga-mayor", "asiento-mayor", "servicios-demanda-parque"]
     },
@@ -309,7 +309,7 @@
       "id": "servicios-demanda-parque",
       "title": "Demanda de servicio por antigüedad del parque",
       "module": "servicios",
-      "description": "Horas de OS cerradas de máquinas del parque activo actual, por tramos de antigüedad y tipo de tiempo, con filtros de familia y marca. Cruce por chasis inequívoco y base de máquinas visible.",
+      "description": "Horas de OS cerradas de máquinas del parque activo actual, por tramos de antigüedad y tipo de tiempo, con filtros de familia y marca. Cruce por chasis inequívoco y base de máquinas visible. Ver órdenes permite auditar los cierres y las horas que suman las barras.",
       "tables": ["ordenes_servicio_importadas", "parque_maquinas"],
       "related": ["servicios-resultado-operativo", "OS"]
     },

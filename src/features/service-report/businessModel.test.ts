@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { demandByAge, equipmentDemand, ledgerCalendarComplete, ledgerTotal, operatingComparison, type LedgerMonth } from "./businessModel";
+import { demandByAge, equipmentDemand, ledgerAccounts, ledgerCalendarComplete, ledgerTotal, operatingComparison, type LedgerMonth } from "./businessModel";
 import type { PreparedOrder } from "./ordersReport";
 
 const month = (mes: string, hasta: string, cuentas: LedgerMonth["cuentas"]): LedgerMonth => ({ mes, desde: mes, hasta, estado: "SIN_CONFIRMAR", cuentas });
@@ -10,6 +10,8 @@ it("keeps internal revenue separate and automatically compares complete ledger m
   const current = month("2026-08-01", "2026-08-31", [account("mo_km", "4", 120.22), account("interno", "4", 30), account("ajustes", "41", -1.10), account("nomina", "5", -112.12)]);
   expect(ledgerTotal(base).result).toBe(-15);
   expect(ledgerTotal(current)).toMatchObject({ result: 37, external: 120.22, internal: 30, costs: 112.12, adjustments: -1.10 });
+  expect(ledgerAccounts(current, "external").map(row => row.impacto)).toEqual([120.22]);
+  expect(ledgerAccounts(current, "internal").map(row => row.impacto)).toEqual([30]);
   const partial = month("2026-09-01", "2026-09-15", []);
   expect(operatingComparison([current, partial, base], 2026)).toEqual({ current, previous: base });
   expect(operatingComparison([base, partial], 2026)).toEqual({ current: base, previous: undefined });
@@ -34,5 +36,7 @@ it("uses distinct active chassis, close dates and the time mix in the demand mat
   expect(result.rows[0].cells[0]).toMatchObject({ family: "AXION", age: "0–2 años", machines: 2, attended: 1, total: 26,
     hours: { Cliente: 8, Garantia: 12, Interno: 4, "Agrega al costo": 2 } });
   expect(demandByAge(result, "all")[0]).toMatchObject({ machines: 2, attended: 1, total: 26 });
+  expect(result.sourceOrders.map(row => row.order.id)).toEqual(["1", "2"]);
+  expect(result.sourceOrders.reduce((sum, row) => sum + row.total, 0)).toBe(26);
   expect(demandByAge(result, "LEXION").every(row => row.machines === 0)).toBe(true);
 });

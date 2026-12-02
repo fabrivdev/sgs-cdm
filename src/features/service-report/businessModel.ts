@@ -15,12 +15,25 @@ export async function loadOperatingResult(from: string, to: string, signal: Abor
 }
 
 const cents = (amount: number) => Math.round(amount * 100);
+export const LEDGER_LINES = {
+  external: { label: "Ingresos externos", groups: ["mo_km", "externo_otro"] },
+  internal: { label: "Cargos internos", groups: ["interno"] },
+  adjustments: { label: "Ajustes de ingresos", groups: ["ajustes"] },
+  costs: { label: "Costos y gastos", groups: ["nomina", "movilidad", "otros_costos", "gastos"] },
+} satisfies Record<string, { label: string; groups: ResultGroup[] }>;
+export type LedgerLine = keyof typeof LEDGER_LINES;
+
+export function ledgerAccounts(month: LedgerMonth, line: LedgerLine) {
+  const groups: ResultGroup[] = LEDGER_LINES[line].groups;
+  return month.cuentas.filter(row => groups.includes(row.grupo));
+}
+
 export function ledgerTotal(month: LedgerMonth) {
-  const sum = (groups: ResultGroup[]) => month.cuentas.reduce((total, row) => total + (groups.includes(row.grupo) ? cents(row.impacto) : 0), 0) / 100;
-  const external = sum(["mo_km", "externo_otro"]);
-  const internal = sum(["interno"]);
-  const adjustments = sum(["ajustes"]);
-  const costs = -sum(["nomina", "movilidad", "otros_costos", "gastos"]);
+  const sum = (line: LedgerLine) => ledgerAccounts(month, line).reduce((total, row) => total + cents(row.impacto), 0) / 100;
+  const external = sum("external");
+  const internal = sum("internal");
+  const adjustments = sum("adjustments");
+  const costs = -sum("costs");
   const income = external + internal + adjustments;
   const result = (cents(income) - cents(costs)) / 100;
   return { result, external, internal, adjustments, costs,
@@ -88,17 +101,23 @@ export function equipmentDemand(park: ParkEquipment[], orders: PreparedOrder[], 
     machineCells.set(chassis, cell);
   }
   const attended = new Set<string>();
+  const sourceOrders: { order: PreparedOrder; family: string; age: EquipmentAge; hours: Record<TimeType, number>; total: number }[] = [];
   for (const order of orders) {
     if (!order.closed || order.closed < from || order.closed > to || !order.eligibleService) continue;
     const cell = machineCells.get(order.chassis);
     if (!cell) continue;
     if (!attended.has(order.chassis)) cell.attended++;
     attended.add(order.chassis);
+    const recorded = blankHours();
+    let total = 0;
     for (const type of TIME_TYPES) {
       const hours = Math.max(0, order.hours[type]);
+      recorded[type] = hours;
       cell.hours[type] += hours;
-      cell.total += hours;
+      total += hours;
     }
+    cell.total += total;
+    if (total > 0) sourceOrders.push({ order, family: cell.family, age: cell.age, hours: recorded, total });
   }
   const families = new Map<string, { name: string; machines: number; total: number; cells: DemandCell[] }>();
   for (const cell of cells.values()) {
@@ -108,7 +127,7 @@ export function equipmentDemand(park: ParkEquipment[], orders: PreparedOrder[], 
     row.total += cell.total;
     families.set(row.name, row);
   }
-  return { rows: [...families.values()].sort((a, b) => b.total - a.total || b.machines - a.machines || a.name.localeCompare(b.name)),
+  return { rows: [...families.values()].sort((a, b) => b.total - a.total || b.machines - a.machines || a.name.localeCompare(b.name)), sourceOrders,
     brands: [...new Set(park.map(row => row.marca))].sort() };
 }
 
