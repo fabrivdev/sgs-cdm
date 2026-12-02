@@ -22,7 +22,7 @@ function ChartPanel({ title, caption, children, empty }: { title: string; captio
 
 function TransitionMatrix({ matrix, prior, current }: { matrix: number[][]; prior: string; current: string }) {
   return <div>
-    <table className="w-full table-fixed border-separate border-spacing-1 text-center text-xs tabular-nums" aria-label="Transiciones de posventa">
+    <table className="w-full table-fixed border-separate border-spacing-1 text-center text-[10px] tabular-nums sm:text-xs" aria-label="Transiciones de posventa">
       <thead>
         <tr><th scope="col" rowSpan={2} className="align-bottom text-left text-muted-foreground">{prior} ↓</th>
           <th scope="colgroup" colSpan={4} className="text-muted-foreground">{current}</th></tr>
@@ -37,7 +37,7 @@ function TransitionMatrix({ matrix, prior, current }: { matrix: number[][]; prio
             const loss = from >= 2 && to < 2;
             const share = sum ? count / sum : 0;
             const fill = gain ? "var(--primary)" : loss ? "37 90% 55%" : "var(--muted-foreground)";
-            return <td key={labels[to]} className="h-12 rounded px-0.5"
+            return <td key={labels[to]} className="h-10 rounded px-0.5 sm:h-12"
               style={{ backgroundColor: `hsl(${fill} / ${count ? 0.10 + share * 0.26 : 0.035})` }}
               aria-label={`${RELATIONSHIP[from]} a ${RELATIONSHIP[to]}: ${whole.format(count)} clientes, ${ratio.format(share)} de la fila`}>
               {count ? <><strong className="block text-sm">{whole.format(count)}</strong><span className="text-[10px] text-muted-foreground">{ratio.format(share)}</span></> :
