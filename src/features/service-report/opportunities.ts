@@ -41,23 +41,48 @@ function periodActivity(coverage: UnifiedCoverage) {
   return { owners: new Set(coverage.owners), service: new Set(coverage.services.map(([id]) => id)), uncertain: new Set(coverage.uncertainOwners) };
 }
 
-export function customerTransitions(current: UnifiedCoverage, previous: UnifiedCoverage, park: ReadonlyMap<string, number>) {
+export async function loadOpportunityHistory(from: string, signal: AbortSignal) {
+  const { data, error } = await supabase.rpc("servicios_continuidad_ultima_atencion_v1" as never,
+    { p_inicio_actual: from } as never).abortSignal(signal);
+  if (error) throw error;
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Historial de atención inválido.");
+  const history = new Map<string, string>();
+  for (const [id, date] of Object.entries(data)) {
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= from) {
+      throw new Error("Fecha inválida en el historial de atención.");
+    }
+    history.set(id, date);
+  }
+  return history;
+}
+
+export function customerTransitions(current: UnifiedCoverage, previous: UnifiedCoverage, park: ReadonlyMap<string, number>,
+  history?: ReadonlyMap<string, string>) {
   const now = periodActivity(current);
   const old = periodActivity(previous);
   let stayed = 0;
   let gained = 0;
   let lost = 0;
   let neither = 0;
+  const gains = history ? { first: 0, recovered: 0, latePrevious: 0 } : undefined;
   for (const id of park.keys()) {
     if (!now.owners.has(id) || !old.owners.has(id) || now.uncertain.has(id) || old.uncertain.has(id)) continue;
     const before = old.service.has(id);
     const after = now.service.has(id);
     if (before && after) stayed++;
     else if (before) lost++;
-    else if (after) gained++;
+    else if (after) {
+      gained++;
+      if (gains && history) {
+        const last = history.get(id);
+        if (!last) gains.first++;
+        else if (last < previous.from) gains.recovered++;
+        else gains.latePrevious++;
+      }
+    }
     else neither++;
   }
-  return { clients: stayed + lost + gained + neither, stayed, gained, lost, neither, previousServices: stayed + lost };
+  return { clients: stayed + lost + gained + neither, stayed, gained, lost, neither, gains };
 }
 
 export function partsOpportunityFrequency(coverage: UnifiedCoverage, park: ReadonlyMap<string, number>, equipment: ParkRow[]) {

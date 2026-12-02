@@ -14,7 +14,22 @@ it("compares consistent active owners and recognizes closed historical orders fr
     services: [["A", "2025-01-01", "DOLPHIN", "apertura_historica"], ["C", "2025-01-01", "DOLPHIN2", "apertura_historica"]],
     uncertainOwners: [] };
   const result = customerTransitions(current, before, new Map([["A", 2], ["B", 1], ["C", 1], ["D", 1], ["E", 1], ["F", 3]]));
-  expect(result).toEqual({ clients: 4, stayed: 0, gained: 1, lost: 1, neither: 2, previousServices: 1 });
+  expect(result).toEqual({ clients: 4, stayed: 0, gained: 1, lost: 1, neither: 2, gains: undefined });
+});
+
+it("separates first-time, recovered and late previous-year customers at a partial cut", () => {
+  const now: UnifiedCoverage = { ...current,
+    services: current.owners.map(id => [id, "2026-05-10", `NOW-${id}`, "cierre"]) };
+  const before: UnifiedCoverage = { ...current, from: "2025-01-01", to: "2025-06-30",
+    services: [["E", "2025-02-01", "PREVIOUS", "cierre"]], parts: [], uncertainOwners: [] };
+  const history = new Map([["A", "2020-12-31"], ["D", "2025-11-30"], ["E", "2025-02-01"]]);
+  const park = new Map(current.owners.map(id => [id, 1]));
+  expect(customerTransitions(now, before, park, history)).toMatchObject({
+    clients: 4, stayed: 1, gained: 3, gains: { first: 1, recovered: 1, latePrevious: 1 },
+  });
+  expect(customerTransitions(now, { ...before, services: [] }, park, history).gains).toEqual({
+    first: 1, recovered: 1, latePrevious: 2,
+  });
 });
 
 it("reconciles frequency, the monthly trend and branch coverage with active owners", () => {

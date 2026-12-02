@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { KpiItem, KpiStrip, Panel, SectionHeader } from "@/components/layout/AppPrimitives";
 import { loadUnifiedCoverage } from "@/lib/unifiedCoverage";
 import { BranchOpportunities, OpportunityTrend, PurchaseFrequency, ServiceContinuity } from "./OpportunityCharts";
-import { customerTransitions, loadOpportunityPark, opportunityParkSize, partsOpportunityFrequency } from "./opportunities";
+import { customerTransitions, loadOpportunityHistory, loadOpportunityPark, opportunityParkSize, partsOpportunityFrequency } from "./opportunities";
 import type { ReportWindow } from "./model";
 
 const whole = new Intl.NumberFormat("es-PY");
@@ -25,28 +25,29 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
     queryFn: ({ signal }) => loadUnifiedCoverage(current.from, current.to, signal), enabled: Boolean(userId) && canSeeParts, staleTime: 60_000 });
   const previousData = useQuery({ queryKey: ["oportunidades-repuestos-servicio", userId, previous.from, previous.to],
     queryFn: ({ signal }) => loadUnifiedCoverage(previous.from, previous.to, signal), enabled: Boolean(userId) && canSeeParts, staleTime: 60_000 });
+  const history = useQuery({ queryKey: ["oportunidades-historial-servicio", userId, current.from],
+    queryFn: ({ signal }) => loadOpportunityHistory(current.from, signal), enabled: Boolean(userId) && canSeeParts, staleTime: 60_000 });
   const park = useQuery({ queryKey: ["oportunidades-parque-chasis", userId], queryFn: ({ signal }) => loadOpportunityPark(signal),
     enabled: Boolean(userId) && canSeeParts, staleTime: 60_000 });
   const parkSize = useMemo(() => park.data && opportunityParkSize(park.data), [park.data]);
-  const transitions = useMemo(() => currentData.data && previousData.data && parkSize && customerTransitions(currentData.data, previousData.data, parkSize),
-    [currentData.data, previousData.data, parkSize]);
+  const transitions = useMemo(() => currentData.data && previousData.data && parkSize && customerTransitions(currentData.data, previousData.data, parkSize, history.data),
+    [currentData.data, previousData.data, parkSize, history.data]);
   const opportunities = useMemo(() => currentData.data && park.data && parkSize && partsOpportunityFrequency(currentData.data, parkSize, park.data), [currentData.data, parkSize, park.data]);
-  const comparable = transitions && transitions.previousServices > 0 ? transitions : undefined;
   const priorYear = previous.from.slice(0, 4);
   const currentYear = current.from.slice(0, 4);
   if (!canSeeParts) return <p className="py-12 text-center text-sm text-muted-foreground">Oportunidades requiere acceso a Parque y Ventas de Repuestos.</p>;
   return <>
     <KpiStrip className="auto-rows-[5.25rem]">
-      <KpiItem label="Clientes comparables" value={comparable?.clients ?? "—"} detail="Parque activo" />
-      <KpiItem label="Sumaron servicio" value={comparable?.gained ?? "—"} />
-      <KpiItem label="Sin continuidad de servicio" value={comparable?.lost ?? "—"} />
+      <KpiItem label="Primer servicio registrado" value={transitions?.gains?.first ?? "—"} />
+      <KpiItem label="Recuperados de años anteriores" value={transitions?.gains?.recovered ?? "—"} />
+      <KpiItem label="Sin continuidad de servicio" value={transitions?.lost ?? "—"} />
       <KpiItem label="Compraron repuestos sin servicio" value={opportunities?.clients ?? "—"}
         detail={opportunities?.clients ? `${whole.format(opportunities.repeat)} compraron en varios meses` : undefined} />
     </KpiStrip>
     <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-      <ChartPanel title="Continuidad del servicio" caption={`${priorYear} → ${currentYear} · mismo corte al ${shortDate(current.to)}`}
-        empty={previousData.isError || currentData.isError || park.isError ? "No se pudo comprobar la cobertura de ambos períodos." : transitions ? "Sin base histórica de servicio comparable al corte." : "Cargando cobertura…"}>
-        {comparable && <ServiceContinuity report={comparable} priorYear={priorYear} currentYear={currentYear} />}
+      <ChartPanel title="Continuidad del servicio" caption={history.isError ? "Historial de años anteriores no disponible" : `${priorYear} → ${currentYear} · mismo corte al ${shortDate(current.to)}`}
+        empty={previousData.isError || currentData.isError || park.isError ? "No se pudo comprobar la cobertura de ambos períodos." : transitions ? "Sin clientes comparables al corte." : "Cargando cobertura…"}>
+        {!!transitions?.clients && <ServiceContinuity report={transitions} priorYear={priorYear} currentYear={currentYear} />}
       </ChartPanel>
       <ChartPanel title="Meses con compra de repuestos" caption={`Clientes sin servicio registrado · ${currentYear} al ${shortDate(current.to)}`}
         empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : opportunities ? "Sin clientes con esta condición." : "Cargando cobertura…"}>

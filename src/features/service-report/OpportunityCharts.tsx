@@ -13,7 +13,14 @@ export function ServiceContinuity({ report, priorYear, currentYear }: {
 }) {
   const flows = [
     { origin: "Con servicio", outcomes: [{ label: "Volvieron al servicio", count: report.stayed, color: primary }, { label: "Sin servicio este año", count: report.lost, color: "hsl(39 86% 53%)" }] },
-    { origin: "Sin servicio", outcomes: [{ label: "Empezaron a usar servicio", count: report.gained, color: primary }, { label: "Siguen sin servicio", count: report.neither, color: "hsl(var(--muted-foreground) / 0.65)" }] },
+    { origin: "Sin servicio al corte", outcomes: [
+      ...(report.gains ? [
+        { label: "Primer servicio registrado", count: report.gains.first, color: primary },
+        { label: "Recuperados de años anteriores", count: report.gains.recovered, color: "hsl(199 48% 44%)" },
+        ...(report.gains.latePrevious ? [{ label: `Atendidos tras el corte de ${priorYear}`, count: report.gains.latePrevious, color: primary }] : []),
+      ] : [{ label: "Atendidos este año", count: report.gained, color: primary }]),
+      { label: "Siguen sin servicio", count: report.neither, color: "hsl(var(--muted-foreground) / 0.65)" },
+    ] },
   ];
   const scale = Math.max(1, ...flows.flatMap(flow => flow.outcomes.map(outcome => outcome.count)));
   return <div className="grid grid-cols-[minmax(5rem,1fr)_minmax(1.5rem,1fr)_minmax(8.5rem,1.65fr)] gap-x-1.5 sm:gap-x-3">
@@ -21,22 +28,25 @@ export function ServiceContinuity({ report, priorYear, currentYear }: {
     <div aria-hidden="true" />
     <div className="pb-2 text-xs font-medium text-muted-foreground">{currentYear}</div>
     {flows.map(({ origin, outcomes }) => {
-      const base = outcomes[0].count + outcomes[1].count;
-      const share = base ? Math.round(outcomes[0].count / base * 1000) / 1000 : 0;
+      const base = outcomes.reduce((total, outcome) => total + outcome.count, 0);
+      const height = outcomes.length * 43;
       return <div key={origin} className="contents">
         <div className="my-3 self-center rounded-md border bg-muted/30 px-2 py-2 text-xs sm:px-3">
           <strong className="block">{origin}</strong>
           <span className="text-muted-foreground">{number.format(base)} clientes</span>
         </div>
-        <svg className="h-[100px] w-full self-center" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          {outcomes.map((outcome, index) => <path key={outcome.label}
-            d={index ? "M 0 56 C 46 56 54 76 100 76" : "M 0 44 C 46 44 54 24 100 24"}
-            fill="none" stroke={outcome.color} strokeOpacity={0.48} strokeWidth={outcome.count ? Math.max(2, 20 * outcome.count / scale) : 0} />)}
+        <svg className="w-full self-center" style={{ height }} viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true">
+          {outcomes.map((outcome, index) => {
+            const start = height / 2 + (index - (outcomes.length - 1) / 2) * 12;
+            const end = (index + 0.5) * 43;
+            return <path key={outcome.label} d={`M 0 ${start} C 46 ${start} 54 ${end} 100 ${end}`}
+              fill="none" stroke={outcome.color} strokeOpacity={0.48} strokeWidth={outcome.count ? Math.max(2, 18 * outcome.count / scale) : 0} />;
+          })}
         </svg>
-        <dl className="grid h-[100px] grid-rows-2 gap-y-1 py-0.5 text-xs">
-          {outcomes.map((outcome, index) => <div key={outcome.label} className="flex min-w-0 flex-col justify-center rounded border-l-[3px] bg-muted/35 px-2" style={{ borderColor: outcome.color }}>
+        <dl className="grid auto-rows-fr gap-y-1 py-0.5 text-xs" style={{ minHeight: height }}>
+          {outcomes.map(outcome => <div key={outcome.label} className="flex min-w-0 flex-col justify-center rounded border-l-[3px] bg-muted/35 px-2" style={{ borderColor: outcome.color }}>
             <dt className="font-medium leading-tight">{outcome.label}</dt>
-            <dd className="font-semibold tabular-nums">{number.format(outcome.count)} <span className="font-normal text-muted-foreground">{base ? `· ${percent.format(index ? 1 - share : share)}` : ""}</span></dd>
+            <dd className="font-semibold tabular-nums">{number.format(outcome.count)} <span className="font-normal text-muted-foreground">{base ? `· ${percent.format(outcome.count / base)}` : ""}</span></dd>
           </div>)}
         </dl>
       </div>;

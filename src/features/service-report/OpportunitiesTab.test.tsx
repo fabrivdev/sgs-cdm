@@ -24,6 +24,7 @@ it("shows the cohort outcome and purchase frequency without interactive chart co
   client.setQueryData(["oportunidades-repuestos-servicio", userId, previous.from, previous.to], {
     ...previous, owners: ["C1"], parts: [], services: [["C1", "2025-01-15", "DOLPHIN", "apertura_historica"]], uncertainOwners: [],
   } satisfies Omit<UnifiedCoverage, "version" | "policy">);
+  client.setQueryData(["oportunidades-historial-servicio", userId, current.from], new Map([["C1", "2025-01-15"]]));
   client.setQueryData(["oportunidades-parque-chasis", userId], [{ id: "1", serie: "P43001", cliente_id: "C1", clientes: { sucursal: "Santa Rita" } }]);
   render(<QueryClientProvider client={client}><OpportunitiesTab userId={userId} current={current} previous={previous} canSeeParts /></QueryClientProvider>);
   const first = screen.getByRole("heading", { name: "Continuidad del servicio" }).closest("section");
@@ -32,6 +33,8 @@ it("shows the cohort outcome and purchase frequency without interactive chart co
   const fourth = screen.getByRole("heading", { name: "Oportunidad por sucursal" }).closest("section");
   expect(within(first!).getByText("Con servicio", { exact: true })).toBeVisible();
   expect(within(first!).getByText("Sin servicio este año")).toBeVisible();
+  expect(within(first!).getByText("Primer servicio registrado")).toBeVisible();
+  expect(within(first!).getByText("Recuperados de años anteriores")).toBeVisible();
   expect(within(first!).getByText(/100\s*%/)).toBeVisible();
   const row = within(second!).getByRole("row", { name: /^1 máquina/ });
   expect(within(row).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["1", "0", "0", "1"]);
