@@ -299,9 +299,9 @@
     },
     {
       "id": "servicios-oportunidades-posventa",
-      "title": "Clientes por recuperar y con oportunidad de servicio",
+      "title": "Transición de clientes y oportunidades de servicio",
       "module": "servicios",
-      "description": "Clientes externos atendidos al mismo corte del año anterior que aún no tienen una OS cerrada de servicio este año. El ranking de repuestos cruza compradores con ventas netas positivas, cobertura de servicio verificable y máquinas activas con propietario inequívoco.",
+      "description": "Matriz de transiciones entre repuestos y servicio con el mismo corte anual, y burbujas de clientes sin servicio por parque y meses con compra de repuestos. Usa cobertura compartida con evidencia histórica y excluye clientes inciertos.",
       "tables": ["ordenes_servicio_importadas", "parque_maquinas", "clientes", "facturacion_lineas_importadas"],
       "related": ["OS", "factura", "cliente"]
     },
