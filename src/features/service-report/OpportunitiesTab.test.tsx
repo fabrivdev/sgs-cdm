@@ -39,13 +39,15 @@ it("shows the cohort outcome and purchase frequency without interactive chart co
   expect(within(second!).getByRole("columnheader", { name: "Meses distintos en los que compraron repuestos" })).toBeVisible();
   const row = within(second!).getByRole("row", { name: /^1 máquina/ });
   expect(within(row).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["1", "0", "0", "1"]);
-  expect(within(third!).getByText(/Total de compradores 1/)).toBeVisible();
+  expect(within(third!).queryByText("sin servicio al corte", { exact: true })).not.toBeInTheDocument();
+  expect(within(third!).queryByText(/Total de compradores/)).not.toBeInTheDocument();
   expect(within(third!).getByText("Compradores sin servicio")).toBeVisible();
   expect(within(fourth!).getByText("Santa Rita", { exact: true })).toBeVisible();
   const total = within(fourth!).getByRole("row", { name: /^Total / });
   expect(within(total).getAllByRole("cell").slice(0, 3).map(cell => cell.textContent)).toEqual(["1", "1", "1"]);
   for (const panel of [first!, second!, third!, fourth!]) {
     expect(panel).toHaveClass("min-h-[22rem]");
+    expect(panel.querySelector(":scope > p")).toBeNull();
     expect(panel.querySelector(".overflow-auto")).toBeNull();
     expect(within(panel).queryByRole("link")).not.toBeInTheDocument();
     expect(within(panel).queryByRole("button")).not.toBeInTheDocument();

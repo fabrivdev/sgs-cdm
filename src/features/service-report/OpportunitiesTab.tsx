@@ -7,12 +7,10 @@ import { customerTransitions, loadOpportunityHistory, loadOpportunityPark, oppor
 import type { ReportWindow } from "./model";
 
 const whole = new Intl.NumberFormat("es-PY");
-const shortDate = (value: string) => value.slice(5).split("-").reverse().join("/");
 
-function ChartPanel({ title, caption, children, empty }: { title: string; caption: string; children?: ReactNode; empty: string }) {
+function ChartPanel({ title, children, empty }: { title: string; children?: ReactNode; empty: string }) {
   return <Panel className="flex min-h-[22rem] min-w-0 flex-col">
     <SectionHeader title={title} />
-    <p className="mb-3 text-xs text-muted-foreground">{caption}</p>
     {children ? <div className="min-w-0 flex-1">{children}</div> :
       <p className="grid flex-1 place-items-center text-center text-sm text-muted-foreground">{empty}</p>}
   </Panel>;
@@ -45,19 +43,19 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
         detail={opportunities?.clients ? `${whole.format(opportunities.repeat)} compraron en varios meses` : undefined} />
     </KpiStrip>
     <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-      <ChartPanel title="Continuidad del servicio" caption={history.isError ? "Historial de años anteriores no disponible" : `${priorYear} → ${currentYear} · mismo corte al ${shortDate(current.to)}`}
+      <ChartPanel title="Continuidad del servicio"
         empty={previousData.isError || currentData.isError || park.isError ? "No se pudo comprobar la cobertura de ambos períodos." : transitions ? "Sin clientes comparables al corte." : "Cargando cobertura…"}>
         {!!transitions?.clients && <ServiceContinuity report={transitions} priorYear={priorYear} currentYear={currentYear} />}
       </ChartPanel>
-      <ChartPanel title="Frecuencia de compra de repuestos" caption={`Cantidad de clientes sin servicio · ${currentYear} al ${shortDate(current.to)}`}
+      <ChartPanel title="Frecuencia de compra de repuestos"
         empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : opportunities ? "Sin clientes con esta condición." : "Cargando cobertura…"}>
         {!!opportunities?.clients && <PurchaseFrequency bands={opportunities.bands} />}
       </ChartPanel>
-      <ChartPanel title="Compras de repuestos y cobertura de servicio" caption="Clientes del parque activo · acumulado desde enero hasta cada corte"
+      <ChartPanel title="Compras de repuestos y cobertura de servicio"
         empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : "Cargando cobertura…"}>
         {opportunities && <OpportunityTrend trend={opportunities.trend} />}
       </ChartPanel>
-      <ChartPanel title="Oportunidad por sucursal" caption="Parque activo · porcentaje sin servicio sobre quienes compraron repuestos"
+      <ChartPanel title="Oportunidad por sucursal"
         empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : opportunities ? "Sin clientes con máquinas en el parque activo." : "Cargando cobertura…"}>
         {!!opportunities?.branches.length && <BranchOpportunities branches={opportunities.branches} />}
       </ChartPanel>

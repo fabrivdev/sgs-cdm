@@ -80,7 +80,6 @@ export function PurchaseFrequency({ bands }: { bands: Profile["bands"] }) {
 }
 
 export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
-  const latest = trend.at(-1);
   const series = trend.map((row, index) => ({ ...row, name: MONTHS[Number(row.month.slice(5, 7)) - 1],
     previousClients: trend[index - 1]?.clients,
   }));
@@ -90,12 +89,6 @@ export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
   const decreaseColor = "hsl(146 65% 34%)";
   const tick = { fontSize: 11, fill: "hsl(var(--muted-foreground))" };
   return <div className="min-w-0">
-    <p className="mb-2 flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground">
-      <strong className="text-base text-foreground">{number.format(latest?.clients ?? 0)}</strong>
-      <span>sin servicio al corte</span>
-      <span>· Total de compradores {number.format(latest?.buyers ?? 0)}</span>
-      {!!latest?.buyers && <span>· {percent.format(latest.clients / latest.buyers)}</span>}
-    </p>
     <div className="h-[12rem] min-w-0">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={series} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
