@@ -19,7 +19,6 @@ type Machine = Tables<"parque_maquinas">;
 type Client = Tables<"clientes">;
 export type ParkMapMachine = Pick<Machine, "id" | "cliente_id" | "marca" | "marca_nombre" | "subgrupo" | "subgrupo_personalizado" | "modelo_tipo" | "serie" | "anio" | "localidad" | "activo">;
 export type ParkMapClient = Pick<Client, "id" | "nombre" | "ruc" | "cod_entidad" | "localidad" | "region">;
-export type MapMetric = "clients" | "machines";
 export type MapLocation = { departmentId: string; districtId?: string; source: "machine" | "client" };
 
 function placeKey(value: string | null | undefined) {

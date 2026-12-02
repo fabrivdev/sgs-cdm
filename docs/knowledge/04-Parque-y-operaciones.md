@@ -2,7 +2,7 @@
 
 ## Mapa del parque
 
-`/parque-mapa` usa el permiso `parque.maquinas`, las máquinas activas y el maestro de clientes. El mapa baja de departamento a distrito y recalcula ranking y detalle con marca, tipo y antigüedad. La edad se calcula por año calendario a partir del año informado. Los clientes únicos se deduplican con la identidad habitual del Parque. Una misma cuenta puede aparecer en varias zonas si tiene máquinas en diferentes distritos.
+`/parque-mapa` usa el permiso `parque.maquinas`, las máquinas activas y el maestro de clientes. El mapa baja de departamento a distrito y aplica los filtros de marca, tipo y antigüedad al ranking por zona y a los indicadores. La escala usa clientes únicos y el ranking muestra también las máquinas por zona. La edad se calcula por año calendario a partir del año informado. Los clientes únicos se deduplican con la identidad habitual del Parque. Una misma cuenta puede aparecer en varias zonas si tiene máquinas en diferentes distritos.
 
 La localidad declarada de la máquina tiene prioridad. Cuando falta, una localidad o un departamento identificable en la ficha del cliente permite mostrar una ubicación estimada. Los casos ambiguos permanecen en «Sin ubicación» o «Sin distrito». La sucursal comercial no se usa como ubicación del equipo.
 
