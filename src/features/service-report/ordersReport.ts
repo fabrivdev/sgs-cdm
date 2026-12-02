@@ -87,11 +87,10 @@ export const AGE_BANDS = [
 const familyPattern = /\b(LEXION|TRION|TUCANO|AVERO|DOMINATOR|JAGUAR|AXION|ARION|XERION|MAESTRO|DAKAR|LEEB|AVATAR|PRONTO|SPRINTER|PARTNER|JOKER|TIGER|CULTRO|TERRANO|FOCUS|CONVIO|MAXFLEX|VARIO|ORBIS|STEIGER|EVO)\b/;
 const preparation = /\b(?:PRE[\s-]*ENTREGA|ENTREGA\s+TECNICA|PUESTA\s+(?:EN\s+MARCHA|A\s+PUNTO))\b/;
 const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toUpperCase();
-export const reportEquipmentFamily = (model: string | null) => normalize(model ?? "").match(familyPattern)?.[1];
 
 function equipmentFamily(row: OrderReportRow) {
   const model = importedOrderModel({ canonical_model: row.canonical_model, MODELO: row.MODELO, Modelo: row.legacy_model, modelo: row.lower_model });
-  const family = reportEquipmentFamily(model);
+  const family = normalize(model ?? "").match(familyPattern)?.[1];
   if (family) return family;
   const group = normalize(row.canonical_group ?? "").replace(/^[A-Z]{2}\s*-\s*/, "").trim();
   return /^[A-Z][A-Z ]{3,30}$/.test(group) && !/^(OTROS?|NINGUNO|SIN )/.test(group) ? group + " · sin familia" : null;

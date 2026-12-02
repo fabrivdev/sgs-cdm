@@ -12,7 +12,7 @@ import { loadUnifiedCoverage, unifiedCoverageProjection } from "@/lib/unifiedCov
 import { cn } from "@/lib/utils";
 import { loadReportBilling, loadReportOrders, MIN_YEAR, MONTHS, summarizeReport, TIME_LABELS, TIME_TYPES, yearWindow } from "@/features/service-report/model";
 import { OrdersReportFilters, OrdersReportTab, useOrdersReportQuery } from "@/features/service-report/OrdersReportTab";
-import { BusinessReportTab } from "@/features/service-report/BusinessReportTab";
+import { OpportunitiesTab } from "@/features/service-report/OpportunitiesTab";
 
 const number = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 1 });
 const integer = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 0 });
@@ -210,11 +210,11 @@ export default function ServiceReport() {
   const canBill = hasSectionAccess("servicios.ventas");
   const canCover = hasSectionAccess("parque.maquinas");
   const canSeeParts = hasSectionAccess("repuestos.ventas");
-  const canSeeBusiness = canBill || canCover;
+  const canSeeParkOpportunities = canCover && canSeeParts && hasSectionAccess("parque.clientes");
   const [view, setView] = useState(canBill ? "servicios" : "posventa");
   const [branch, setBranch] = useState("all");
   const [brand, setBrand] = useState("all");
-  const activeView = (!canBill && view === "servicios") || (!canSeeBusiness && view === "negocio") ? "posventa" : view;
+  const activeView = !canBill && view === "servicios" ? "posventa" : view;
   const cutoffDay = year === now.year && month === now.month ? now.day : undefined;
   const dates = yearWindow(year, month, cutoffDay);
   const cutoff = "Ene–" + MONTHS[month - 1] + (cutoffDay && dates.to !== yearWindow(year, month).to ? " · al " + cutoffDay : "");
@@ -268,7 +268,7 @@ export default function ServiceReport() {
         {canBill && <TabsTrigger value="servicios">Servicios</TabsTrigger>}
         <TabsTrigger value="ordenes">Órdenes</TabsTrigger>
         <TabsTrigger value="posventa">Atención de posventa</TabsTrigger>
-        {canSeeBusiness && <TabsTrigger value="negocio">Negocio de Servicios</TabsTrigger>}
+        <TabsTrigger value="oportunidades">Oportunidades</TabsTrigger>
       </TabsList>} />
       <FiltersBar mobileContext={year + " · " + cutoff}
         activeCount={activeView === "ordenes" ? Number(branch !== "all") + Number(brand !== "all") : 0}
@@ -283,9 +283,9 @@ export default function ServiceReport() {
         <OrdersReportTab key={[dates.to, branch, brand].join("|")} query={operationalOrders}
           year={year} month={month} cutoffDay={cutoffDay} branch={branch} brand={brand} />
       </TabsContent>
-      {canSeeBusiness && <TabsContent value="negocio" className="mt-0 space-y-3">
-        <BusinessReportTab userId={user?.id} canBill={canBill} canCover={canCover} from={dates.from} to={dates.to} asOfYear={now.year} />
-      </TabsContent>}
+      <TabsContent value="oportunidades" className="mt-0 space-y-3">
+        <OpportunitiesTab userId={user?.id} current={dates} previous={yearWindow(year - 1, month, cutoffDay)} canSeeParts={canSeeParkOpportunities} />
+      </TabsContent>
       {canBill && <TabsContent value="servicios" className="mt-0 space-y-3">
         {!orders.data || !billing.data ? <QueryState error={orders.isError || billing.isError} retry={() => { void orders.refetch(); void billing.refetch(); }} /> : <>
           <KpiStrip>
