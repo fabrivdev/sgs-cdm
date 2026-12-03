@@ -2,8 +2,9 @@ import { useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { KpiItem, KpiStrip, Panel, SectionHeader } from "@/components/layout/AppPrimitives";
 import { loadUnifiedCoverage } from "@/lib/unifiedCoverage";
-import { BranchOpportunities, OpportunityTrend, PurchaseFrequency, ServiceContinuity } from "./OpportunityCharts";
-import { customerTransitions, loadOpportunityHistory, loadOpportunityPark, opportunityParkSize, partsOpportunityFrequency } from "./opportunities";
+import { BranchOpportunities, OpportunityTrend, ServiceContinuity } from "./OpportunityCharts";
+import { ContactPriorityChart } from "./ContactPriorityChart";
+import { customerTransitions, loadOpportunityHistory, loadOpportunityPark, opportunityParkSize, partsOpportunities } from "./opportunities";
 import type { ReportWindow } from "./model";
 
 const whole = new Intl.NumberFormat("es-PY");
@@ -30,7 +31,7 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
   const parkSize = useMemo(() => park.data && opportunityParkSize(park.data), [park.data]);
   const transitions = useMemo(() => currentData.data && previousData.data && parkSize && customerTransitions(currentData.data, previousData.data, parkSize, history.data),
     [currentData.data, previousData.data, parkSize, history.data]);
-  const opportunities = useMemo(() => currentData.data && park.data && parkSize && partsOpportunityFrequency(currentData.data, parkSize, park.data), [currentData.data, parkSize, park.data]);
+  const opportunities = useMemo(() => currentData.data && park.data && parkSize && partsOpportunities(currentData.data, parkSize, park.data), [currentData.data, parkSize, park.data]);
   const priorYear = previous.from.slice(0, 4);
   const currentYear = current.from.slice(0, 4);
   if (!canSeeParts) return <p className="py-12 text-center text-sm text-muted-foreground">Oportunidades requiere acceso a Parque y Ventas de Repuestos.</p>;
@@ -47,9 +48,10 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
         empty={previousData.isError || currentData.isError || park.isError ? "No se pudo comprobar la cobertura de ambos períodos." : transitions ? "Sin clientes comparables al corte." : "Cargando cobertura…"}>
         {!!transitions?.clients && <ServiceContinuity report={transitions} priorYear={priorYear} currentYear={currentYear} />}
       </ChartPanel>
-      <ChartPanel title="Frecuencia de compra de repuestos"
-        empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : opportunities ? "Sin clientes con esta condición." : "Cargando cobertura…"}>
-        {!!opportunities?.clients && <PurchaseFrequency bands={opportunities.bands} />}
+      <ChartPanel title="Prioridad de contacto"
+        empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : history.isError ? "Historial de atención no disponible." :
+          opportunities && !opportunities.clients ? "Sin compradores de repuestos pendientes de atención." : "Cargando historial de atención…"}>
+        {!!opportunities?.clients && history.data && <ContactPriorityChart prospects={opportunities.prospects} history={history.data} cutoff={current.to} />}
       </ChartPanel>
       <ChartPanel title="Compras de repuestos y cobertura de servicio"
         empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : "Cargando cobertura…"}>

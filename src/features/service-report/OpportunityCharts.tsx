@@ -1,13 +1,13 @@
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn } from "@/lib/utils";
 import { MONTHS } from "./model";
-import { PURCHASE_FREQUENCY, type customerTransitions, type partsOpportunityFrequency } from "./opportunities";
+import { type customerTransitions, type partsOpportunities } from "./opportunities";
 
 const number = new Intl.NumberFormat("es-PY");
 const signedNumber = new Intl.NumberFormat("es-PY", { signDisplay: "exceptZero" });
 const percent = new Intl.NumberFormat("es-PY", { style: "percent", maximumFractionDigits: 1 });
 const primary = "hsl(var(--primary))";
-type Profile = ReturnType<typeof partsOpportunityFrequency>;
+type Profile = ReturnType<typeof partsOpportunities>;
 
 export function ServiceContinuity({ report, priorYear, currentYear }: {
   report: ReturnType<typeof customerTransitions>; priorYear: string; currentYear: string;
@@ -53,30 +53,6 @@ export function ServiceContinuity({ report, priorYear, currentYear }: {
       </div>;
     })}
   </div>;
-}
-
-const frequencyColors = ["bg-slate-400/10", "bg-sky-600/10", "bg-primary/15"];
-
-export function PurchaseFrequency({ bands }: { bands: Profile["bands"] }) {
-  const totals = PURCHASE_FREQUENCY.map((_, index) => bands.reduce((sum, band) => sum + band.counts[index], 0));
-  return <table className="w-full table-fixed border-separate border-spacing-0 text-right text-xs tabular-nums" aria-label="Clientes por meses de compra de repuestos y parque activo">
-    <thead className="text-[11px] text-muted-foreground sm:text-xs"><tr>
-      <th scope="col" rowSpan={2} className="w-[31%] p-1.5 text-left font-medium">Tamaño del parque</th>
-      <th colSpan={3} className="p-1.5 text-center font-semibold">Meses distintos en los que compraron repuestos</th>
-      <th scope="col" rowSpan={2} className="w-[17%] p-1.5 font-semibold">Total clientes</th>
-    </tr><tr>
-      {PURCHASE_FREQUENCY.map((label, index) => <th key={label} scope="col" className={cn("p-1.5 text-center font-medium", frequencyColors[index])}>{label}</th>)}
-    </tr></thead>
-    <tbody>{bands.map(band => <tr key={band.label}>
-      <th scope="row" className="h-10 border-t px-1.5 text-left font-medium">{band.label}</th>
-      {band.counts.map((count, index) => <td key={PURCHASE_FREQUENCY[index]} className={cn("border-t p-1.5 text-center", count > 0 && frequencyColors[index])}>{number.format(count)}</td>)}
-      <td className="border-t p-1.5 font-semibold">{number.format(band.total)}</td>
-    </tr>)}</tbody>
-    <tfoot><tr className="bg-muted/45 font-semibold"><th scope="row" className="border-t p-1.5 text-left">Total clientes</th>
-      {totals.map((count, index) => <td key={PURCHASE_FREQUENCY[index]} className="border-t p-1.5 text-center">{number.format(count)}</td>)}
-      <td className="border-t p-1.5">{number.format(totals.reduce((sum, count) => sum + count, 0))}</td>
-    </tr></tfoot>
-  </table>;
 }
 
 export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {

@@ -2,14 +2,14 @@ import { supabase } from "@/integrations/supabase/client";
 import type { UnifiedCoverage } from "@/lib/unifiedCoverage";
 import { reportChassisKey } from "./model";
 
-type ParkRow = { id: string; cliente_id: string | null; serie: string; clientes?: { sucursal: string | null } | null };
+type ParkRow = { id: string; cliente_id: string | null; serie: string; clientes?: { sucursal: string | null; nombre?: string | null } | null };
 
 export async function loadOpportunityPark(signal: AbortSignal) {
   const rows: ParkRow[] = [];
   let cursor: string | undefined;
   const size = 1000;
   for (;;) {
-    const query = supabase.from("parque_maquinas").select("id,cliente_id,serie,clientes!parque_maquinas_cliente_id_fkey(sucursal)")
+    const query = supabase.from("parque_maquinas").select("id,cliente_id,serie,clientes!parque_maquinas_cliente_id_fkey(sucursal,nombre)")
       .eq("activo", true).order("id").limit(size).abortSignal(signal);
     const { data, error } = await (cursor ? query.gt("id", cursor) : query);
     if (error) throw error;
@@ -18,9 +18,6 @@ export async function loadOpportunityPark(signal: AbortSignal) {
     cursor = data[data.length - 1].id;
   }
 }
-
-const PARK_BANDS = ["1 máquina", "2–4 máquinas", "5–9 máquinas", "10+ máquinas"] as const;
-export const PURCHASE_FREQUENCY = ["1 mes", "2–3 meses", "4 meses o más"] as const;
 
 export function opportunityParkSize(park: ParkRow[]) {
   const byChassis = new Map<string, string | null>();
@@ -85,39 +82,40 @@ export function customerTransitions(current: UnifiedCoverage, previous: UnifiedC
   return { clients: stayed + lost + gained + neither, stayed, gained, lost, neither, gains };
 }
 
-export function partsOpportunityFrequency(coverage: UnifiedCoverage, park: ReadonlyMap<string, number>, equipment: ParkRow[]) {
+export function partsOpportunities(coverage: UnifiedCoverage, park: ReadonlyMap<string, number>, equipment: ParkRow[]) {
   const { service, uncertain } = periodActivity(coverage);
-  const branchesByOwner = new Map(equipment.filter(row => row.cliente_id && row.clientes?.sucursal?.trim())
-    .map(row => [row.cliente_id!, row.clientes!.sucursal!.trim()]));
+  const customers = new Map(equipment.filter(row => row.cliente_id && row.clientes)
+    .map(row => [row.cliente_id!, row.clientes!]));
+  const branchFor = (id: string) => customers.get(id)?.sucursal?.trim() || "Sin sucursal";
   const branches = new Map<string, { label: string; parkClients: number; buyers: number; open: number }>();
   for (const id of park.keys()) {
-    const label = branchesByOwner.get(id) ?? "Sin sucursal";
+    const label = branchFor(id);
     const branch = branches.get(label) ?? { label, parkClients: 0, buyers: 0, open: 0 };
     branch.parkClients++;
     branches.set(label, branch);
   }
   const monthly = new Map<string, Map<string, number>>();
+  const lastPurchase = new Map<string, string>();
   for (const [id, date, amount] of coverage.parts) {
     if (!park.has(id) || uncertain.has(id)) continue;
     const months = monthly.get(id) ?? new Map<string, number>();
     const month = date.slice(0, 7);
     months.set(month, (months.get(month) ?? 0) + Math.round(amount * 100));
     monthly.set(id, months);
+    if (Math.round(amount * 100) > 0 && date > (lastPurchase.get(id) ?? "")) lastPurchase.set(id, date);
   }
-  const bands = PARK_BANDS.map(label => ({ label, total: 0, counts: [0, 0, 0] }));
+  const prospects: { id: string; name: string; branch: string; machines: number; purchase: string }[] = [];
   let repeat = 0;
   for (const [id, monthTotals] of monthly) {
     if ([...monthTotals.values()].reduce((sum, amount) => sum + amount, 0) <= 0) continue;
-    const label = branchesByOwner.get(id) ?? "Sin sucursal";
+    const label = branchFor(id);
     const branch = branches.get(label)!;
     branch.buyers++;
     if (service.has(id)) continue;
     branch.open++;
     const months = [...monthTotals.values()].filter(amount => amount > 0).length;
-    const count = park.get(id)!;
-    const band = bands[count === 1 ? 0 : count < 5 ? 1 : count < 10 ? 2 : 3];
-    band.counts[months === 1 ? 0 : months < 4 ? 1 : 2]++;
-    band.total++;
+    prospects.push({ id, name: customers.get(id)?.nombre?.trim() || "Cliente sin nombre",
+      branch: label, machines: park.get(id)!, purchase: lastPurchase.get(id)! });
     if (months > 1) repeat++;
   }
   const firstService = new Map<string, string>();
@@ -144,6 +142,6 @@ export function partsOpportunityFrequency(coverage: UnifiedCoverage, park: Reado
     trend.push({ month, buyers, clients });
     cursor.setUTCMonth(cursor.getUTCMonth() + 1);
   }
-  return { clients: bands.reduce((sum, band) => sum + band.total, 0), repeat, bands, trend,
+  return { clients: prospects.length, repeat, prospects, trend,
     branches: [...branches.values()].sort((a, b) => b.open - a.open || a.label.localeCompare(b.label)) };
 }

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { UnifiedCoverage } from "@/lib/unifiedCoverage";
-import { customerTransitions, opportunityParkSize, partsOpportunityFrequency } from "./opportunities";
+import { customerTransitions, opportunityParkSize, partsOpportunities } from "./opportunities";
 
 const current: UnifiedCoverage = { version: 1, policy: "all_park_closed_or_completed_v2", from: "2026-01-01", to: "2026-06-30",
   owners: ["A", "B", "C", "D", "E"], parts: [["A", "2026-01-15", 300], ["A", "2026-02-15", 100],
@@ -32,7 +32,7 @@ it("separates first-time, recovered and late previous-year customers at a partia
   });
 });
 
-it("reconciles frequency, the monthly trend and branch coverage with active owners", () => {
+it("reconciles contact prospects, the monthly trend and branch coverage with active owners", () => {
   const row = (id: string, owner: string, serie: string) => ({ id, serie, cliente_id: owner, clientes: {
     sucursal: owner === "E" ? "Misiones" : owner === "F" ? "Loma Plata" : "Santa Rita",
   } });
@@ -41,14 +41,16 @@ it("reconciles frequency, the monthly trend and branch coverage with active owne
     row("8", "E", "A43006"), row("9", "B", "A43007"), row("10", "F", "A43008")];
   const park = opportunityParkSize(equipment);
   expect(park.get("A")).toBe(2);
-  const result = partsOpportunityFrequency({
+  const result = partsOpportunities({
     ...current,
     owners: [...current.owners, "F", "G"],
     parts: [...current.parts, ["G", "2026-01-01", 200]],
     services: [["B", "2026-02-10", "OS1", "cierre"]],
   }, park, equipment);
   expect(result).toMatchObject({ clients: 2, repeat: 1 });
-  expect(result.bands.map(band => band.counts)).toEqual([[1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 0]]);
+  expect(result.prospects.map(({ id, machines, purchase }) => [id, machines, purchase])).toEqual([
+    ["A", 2, "2026-04-15"], ["E", 1, "2026-01-15"],
+  ]);
   expect(result.trend.map(row => row.clients)).toEqual([4, 3, 3, 3, 3, 2]);
   expect(result.trend.map(row => row.buyers)).toEqual([4, 4, 4, 4, 4, 3]);
   expect(result.branches).toEqual([

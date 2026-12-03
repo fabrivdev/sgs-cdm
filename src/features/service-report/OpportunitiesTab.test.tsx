@@ -9,7 +9,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("shows the cohort outcome and purchase frequency without interactive chart controls", () => {
+it("shows the cohort outcome and contact priority without interactive chart controls", () => {
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
     disconnect() {}
@@ -28,7 +28,7 @@ it("shows the cohort outcome and purchase frequency without interactive chart co
   client.setQueryData(["oportunidades-parque-chasis", userId], [{ id: "1", serie: "P43001", cliente_id: "C1", clientes: { sucursal: "Santa Rita" } }]);
   render(<QueryClientProvider client={client}><OpportunitiesTab userId={userId} current={current} previous={previous} canSeeParts /></QueryClientProvider>);
   const first = screen.getByRole("heading", { name: "Continuidad del servicio" }).closest("section");
-  const second = screen.getByRole("heading", { name: "Frecuencia de compra de repuestos" }).closest("section");
+  const second = screen.getByRole("heading", { name: "Prioridad de contacto" }).closest("section");
   const third = screen.getByRole("heading", { name: "Compras de repuestos y cobertura de servicio" }).closest("section");
   const fourth = screen.getByRole("heading", { name: "Oportunidad por sucursal" }).closest("section");
   expect(within(first!).getByText("Con servicio", { exact: true })).toBeVisible();
@@ -36,9 +36,8 @@ it("shows the cohort outcome and purchase frequency without interactive chart co
   expect(within(first!).getByText("Primer servicio registrado")).toBeVisible();
   expect(within(first!).getByText("Recuperados de años anteriores")).toBeVisible();
   expect(within(first!).getByText(/100\s*%/)).toBeVisible();
-  expect(within(second!).getByRole("columnheader", { name: "Meses distintos en los que compraron repuestos" })).toBeVisible();
-  const row = within(second!).getByRole("row", { name: /^1 máquina/ });
-  expect(within(row).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["1", "0", "0", "1"]);
+  expect(within(second!).getByText("Tamaño · máquinas activas")).toBeVisible();
+  expect(within(second!).queryByRole("table")).not.toBeInTheDocument();
   expect(within(third!).queryByText("sin servicio al corte", { exact: true })).not.toBeInTheDocument();
   expect(within(third!).queryByText(/Total de compradores/)).not.toBeInTheDocument();
   expect(within(third!).getByText("Compradores sin servicio")).toBeVisible();
