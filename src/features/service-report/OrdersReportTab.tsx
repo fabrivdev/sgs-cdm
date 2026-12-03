@@ -73,9 +73,9 @@ function OrderVolume({ data, year }: { data: Dashboard; year: number }) {
     </div>
     <div className="mt-2 overflow-x-auto border-t">
       <table className="w-full min-w-[350px] text-center text-xs tabular-nums">
-        <thead><tr><th className="sr-only">Métrica</th>{months.map(row => <th key={row.name} scope="col" className="py-1.5 font-normal text-muted-foreground">{row.name}</th>)}</tr></thead>
+        <thead><tr><th scope="col" className="w-20"><span className="sr-only">Métrica</span></th>{months.map(row => <th key={row.name} scope="col" className="py-1.5 font-normal text-muted-foreground">{row.name}</th>)}</tr></thead>
         <tbody>{(["entries", "exits"] as const).map(key => <tr key={key} className="border-t">
-          <th scope="row" className="py-2 text-left font-medium">{key === "entries" ? "Ingresadas" : "Cerradas"}</th>
+          <th scope="row" className="whitespace-nowrap py-2 text-left font-medium">{key === "entries" ? "Ingresadas" : "Cerradas"}</th>
           {months.map(month => <td key={month.name}>{displayedCount(month[key])}</td>)}
         </tr>)}</tbody>
       </table>

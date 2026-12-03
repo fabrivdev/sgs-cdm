@@ -60,6 +60,7 @@ function keepDashboardRows(root: HTMLElement, gridSelector: string) {
         rows.push(row);
       }
       card.style.flex = `0 0 ${bounds.width}px`;
+      if (grid.hasAttribute("data-service-print-grid")) card.style.minHeight = bounds.height + "px";
       card.style.marginLeft = Math.max(0, bounds.left - row.right) + "px";
       row.right = bounds.right;
       row.element.append(card);
@@ -67,6 +68,23 @@ function keepDashboardRows(root: HTMLElement, gridSelector: string) {
     grid.style.display = "block";
     grid.replaceChildren(...rows.map(({ element }) => element));
   }
+}
+
+function groupServiceOpening(section: HTMLElement) {
+  const grid = section.querySelector<HTMLElement>(":scope > [data-service-print-grid]");
+  const firstRow = grid?.firstElementChild;
+  if (!grid || !firstRow) return;
+
+  const children = Array.from(section.children);
+  const leading = children.slice(0, children.indexOf(grid));
+  const opening = section.ownerDocument.createElement("div");
+  opening.className = "service-print-opening";
+  section.insertBefore(opening, leading[0] ?? grid);
+  opening.append(...leading, firstRow);
+
+  const nextRow = grid.firstElementChild as HTMLElement | null;
+  if (nextRow) nextRow.style.marginTop = "0";
+  else grid.remove();
 }
 
 function copyTab(section: HTMLElement, tableSelector: string) {
@@ -146,13 +164,25 @@ export async function printMarketTabs(sections: HTMLElement[], title: string, pr
     `;
     if (service) styles.textContent += `
       html, body { background: hsl(var(--card)); }
-      [data-service-print-tab] { padding: 0 16px; }
+      [data-service-print-tab] { box-sizing: content-box; padding: 0 16px; }
       [data-service-print-heading] { display: block !important; margin: 0 0 12px; }
       [data-service-print-heading] h1 { font-size: 18px; font-weight: 600; }
       [data-service-print-heading] p { font-size: 12px; color: hsl(var(--muted-foreground)); }
+      .service-print-opening { display: flow-root; }
+      .service-print-opening > .market-print-row { margin-top: 12px; }
+      [data-service-print-tab] .market-print-row > section {
+        min-width: 0;
+        box-sizing: border-box;
+        height: auto;
+        overflow: visible;
+      }
+      [data-service-print-tab] :is(h1, h2, h3, p, th) { overflow-wrap: anywhere; }
+      [data-service-print-tab] th { white-space: normal; }
+      [data-service-print-tab] .recharts-wrapper { max-width: 100%; }
+      [data-service-print-tab] svg.recharts-surface { max-width: 100%; }
       [data-service-print-tab] thead { position: static !important; display: table-header-group; }
       [data-service-print-tab] thead th { position: static !important; }
-      [data-service-print-tab] [data-service-print-grid] > section { overflow: visible; }
+      [data-service-print-tab="clientes"] > section { padding-block: 0; border: 0; }
     `;
     printDocument.head.append(styles);
     printDocument.body.getBoundingClientRect();
@@ -163,6 +193,7 @@ export async function printMarketTabs(sections: HTMLElement[], title: string, pr
     // Normal-flow rows avoid the large breaks Chromium can place inside a chart grid.
     const sizes = clones.map((clone) => {
       keepDashboardRows(clone, service ? "[data-service-print-grid]" : ".market-panels, .ms-grid");
+      if (service) groupServiceOpening(clone);
       const bounds = clone.getBoundingClientRect();
       return {
         width: Math.max(Math.ceil(bounds.width), clone.scrollWidth),
@@ -197,7 +228,7 @@ export async function printMarketTabs(sections: HTMLElement[], title: string, pr
         }
         .market-print-sheet h2 { break-after: avoid; }
         [data-service-print-heading] { break-inside: avoid; break-after: avoid; }
-        tr, .ms-driver, .market-print-row { break-inside: avoid; }
+        tr, .ms-driver, .market-print-row, .service-print-opening { break-inside: avoid; }
       }
     `;
     printDocument.head.append(paper);
