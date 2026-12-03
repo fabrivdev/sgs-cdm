@@ -7,7 +7,7 @@ import { printMarketTabs } from "@/features/mercado/marketPrint";
 
 export const reportTabTitles = {
   servicios: "Servicios", ordenes: "Órdenes", posventa: "Atención",
-  oportunidades: "Oportunidades", clientes: "Clientes",
+  oportunidades: "Oportunidades", clientes: "Clientes", resultado: "Resultado",
 } as const;
 export type ReportTabId = keyof typeof reportTabTitles;
 type PrintState = "ready" | "pending" | "error";

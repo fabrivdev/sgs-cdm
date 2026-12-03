@@ -2,7 +2,9 @@
 
 ## Informe
 
-`/servicios/informe` reúne Servicios, Órdenes, Atención, Oportunidades y Clientes. Usa el acceso gerencial de Órdenes de servicio. La pestaña financiera requiere el permiso de Ventas de Servicios. Cobertura consulta el parque activo según los permisos de Parque y Repuestos.
+`/servicios/informe` reúne Servicios, Órdenes, Atención, Oportunidades, Clientes y Resultado. Usa el acceso gerencial de Órdenes de servicio. La pestaña financiera requiere el permiso de Ventas de Servicios. Cobertura consulta el parque activo según los permisos de Parque y Repuestos.
+
+Resultado presenta el Libro Mayor en USD por mes y acumulado para el centro de costo Servicios (101002). Usa el último corte completo del Mayor y los movimientos de saldo real elegibles en el período. Agrupa ingresos, costos directos y gastos operativos por cuenta, con los cargos internos separados por el contrato SQL. El margen del acumulado divide el resultado total por los ingresos netos del mismo período. La sección requiere Administración o Gerencia y los permisos de Órdenes y Ventas de Servicios. Se incluye en el PDF individual y conjunto. Fuentes `OperatingResultTab.tsx`, `operatingResult.ts` y `servicios_resultado_operativo_v1`.
 
 El menú de tres puntos del informe permite imprimir en PDF la pestaña visible o todas las pestañas autorizadas en un solo documento. Mantiene el período y los filtros aplicados, espera los datos y abre el diálogo nativo de impresión. Conserva en un bloque el título, los indicadores y la primera fila de tarjetas, preserva el ancho de las columnas de cada gráfico y deja que las tablas largas continúen en la página siguiente con su encabezado. La impresión reutiliza la infraestructura de Mercado.
 

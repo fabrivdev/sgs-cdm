@@ -17,6 +17,8 @@ import { OpportunitiesTab } from "@/features/service-report/OpportunitiesTab";
 import { customerPrintFilters, CustomerReportFilters, CustomersTab } from "@/features/service-report/CustomersTab";
 import { crossSellPark } from "@/features/service-report/customerCrossSell";
 import { loadOpportunityPark } from "@/features/service-report/opportunities";
+import { OperatingResultTab } from "@/features/service-report/OperatingResultTab";
+import { loadOperatingResult } from "@/features/service-report/operatingResult";
 import { reportPrintState, reportTabTitles, ServiceReportTab, useServiceReportPrint, type ReportTabId } from "@/features/service-report/serviceReportPrint";
 
 const emptyCustomerFilters = { branch: "all", search: "", state: "all" };
@@ -208,13 +210,14 @@ const localNow = () => {
 };
 
 export default function ServiceReport() {
-  const { user, hasSectionAccess } = useAuth();
+  const { user, hasSectionAccess, isAdmin, isGerencia } = useAuth();
   const now = localNow();
   const lastYear = now.year;
   const lastMonth = now.month;
   const [year, setYear] = useState(lastYear);
   const [month, setMonth] = useState(lastMonth);
   const canBill = hasSectionAccess("servicios.ventas");
+  const canSeeResult = (isAdmin || isGerencia) && canBill && hasSectionAccess("servicios.ordenes");
   const canCover = hasSectionAccess("parque.maquinas");
   const canSeeParts = hasSectionAccess("repuestos.ventas");
   const canSeeParkOpportunities = canCover && canSeeParts && hasSectionAccess("parque.clientes");
@@ -222,11 +225,13 @@ export default function ServiceReport() {
   const [branch, setBranch] = useState("all");
   const [brand, setBrand] = useState("all");
   const [customerFilters, setCustomerFilters] = useState(emptyCustomerFilters);
-  const activeView = (!canBill && view === "servicios") || (!canSeeParkOpportunities && view === "clientes") ? "posventa" : view;
+  const activeView = (!canBill && view === "servicios") || (!canSeeParkOpportunities && view === "clientes")
+    || (!canSeeResult && view === "resultado") ? "posventa" : view;
   const cutoffDay = year === now.year && month === now.month ? now.day : undefined;
   const dates = yearWindow(year, month, cutoffDay);
   const availableTabs = (Object.keys(reportTabTitles) as ReportTabId[]).filter(tab =>
-    (tab !== "servicios" || canBill) && ((tab !== "clientes" && tab !== "oportunidades") || canSeeParkOpportunities));
+    (tab !== "servicios" || canBill) && (tab !== "resultado" || canSeeResult)
+    && ((tab !== "clientes" && tab !== "oportunidades") || canSeeParkOpportunities));
   const printing = useServiceReportPrint(activeView, availableTabs, JSON.stringify([user?.id, availableTabs, activeView, dates.to, branch, brand, customerFilters]));
   const loads = (tab: ReportTabId) => activeView === tab || Boolean(printing.plan?.tabs.includes(tab));
   const customerView = activeView === "clientes";
@@ -237,6 +242,12 @@ export default function ServiceReport() {
     + Number(customerFilters.branch !== "all") + Number(customerFilters.state !== "all");
   const cutoff = "Ene–" + MONTHS[month - 1] + (cutoffDay && dates.to !== yearWindow(year, month).to ? " · al " + cutoffDay : "");
   const operationalOrders = useOrdersReportQuery(user?.id, dates.to, loads("ordenes"));
+  const operatingResult = useQuery({
+    queryKey: ["servicios-informe-resultado", user?.id, dates.from, dates.to],
+    queryFn: ({ signal }) => loadOperatingResult(dates, signal),
+    enabled: Boolean(user?.id && canSeeResult) && loads("resultado"),
+    staleTime: 60_000,
+  });
   const orders = useQuery({
     queryKey: ["servicios-informe-os", user?.id, dates.to],
     queryFn: ({ signal }) => loadReportOrders(yearWindow(Math.max(MIN_YEAR, year - 2)).from, dates.to, signal),
@@ -284,12 +295,13 @@ export default function ServiceReport() {
   return <Tabs value={activeView} onValueChange={tab => setView(tab as ReportTabId)} className="min-w-0">
     <PageShell rootRef={printing.rootRef}>
       <PageHeader title="Informe" tabs={<TabsList aria-label="Vistas del informe de servicios"
-        className={canSeeParkOpportunities ? "max-[420px]:grid max-[420px]:grid-cols-3" : undefined}>
+        className={canSeeParkOpportunities || canSeeResult ? "max-[520px]:grid max-[520px]:grid-cols-3" : undefined}>
         {canBill && <TabsTrigger value="servicios">Servicios</TabsTrigger>}
         <TabsTrigger value="ordenes">Órdenes</TabsTrigger>
         <TabsTrigger value="posventa">Atención</TabsTrigger>
         <TabsTrigger value="oportunidades">Oportunidades</TabsTrigger>
         {canSeeParkOpportunities && <TabsTrigger value="clientes">Clientes</TabsTrigger>}
+        {canSeeResult && <TabsTrigger value="resultado">Resultado</TabsTrigger>}
       </TabsList>} />
       <FiltersBar key={customerView ? "clientes" : "informe"} mobileContext={year + " · " + cutoff}
         secondaryActions={user?.id && availableTabs.includes(activeView) && <SectionActionsMenu options={printing.actions} />}
@@ -358,6 +370,9 @@ export default function ServiceReport() {
           </div>
         </>}
       </ServiceReportTab>
+      {canSeeResult && <ServiceReportTab id="resultado" {...printTab} period={String(year)} state={reportPrintState([operatingResult])}>
+        <OperatingResultTab data={operatingResult.data} error={operatingResult.isError} retry={() => void operatingResult.refetch()} />
+      </ServiceReportTab>}
     </PageShell>
   </Tabs>;
 }

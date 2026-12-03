@@ -314,6 +314,14 @@
       "related": ["servicios-oportunidades-posventa", "OS", "factura", "cliente"]
     },
     {
+      "id": "servicios-resultado-operativo",
+      "title": "Resultado operativo de Servicios",
+      "module": "servicios",
+      "description": "Tabla mensual y acumulada en USD del centro de costo 101002, basada en el último corte completo del Mayor TOTVS. Separa cargos internos, ingresos externos, costos directos y gastos operativos. El margen acumulado usa el resultado y el ingreso neto acumulados. Requiere rol Administración o Gerencia más acceso a Órdenes y Ventas de Servicios.",
+      "tables": ["totvs_mayor_cargas", "totvs_mayor_carga_movimientos", "totvs_mayor_movimientos", "totvs_mayor_periodos_estado", "totvs_mayor_cuarentena"],
+      "related": ["carga-mayor", "asiento-mayor"]
+    },
+    {
       "id": "linea-factura",
       "title": "Línea canónica de facturación",
       "module": "ventas",
