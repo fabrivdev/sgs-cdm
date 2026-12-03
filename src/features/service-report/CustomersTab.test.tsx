@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { FiltersBar } from "@/components/filters/FiltersBar";
@@ -12,7 +12,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("renders cross-sell in both directions and filters the customer follow-up list", () => {
+it("renders cross-sell in both directions and filters the customer follow-up list from the shared bar", async () => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   const userId = "test-user";
   const current = { from: "2026-01-01", to: "2026-11-30" };
@@ -35,7 +35,10 @@ it("renders cross-sell in both directions and filters the customer follow-up lis
     const [filters, setFilters] = useState(emptyFilters);
     return <>
       <FiltersBar activeCount={Number(!!filters.search)} onClear={() => setFilters(emptyFilters)}
-        expanded={<CustomerReportFilters park={park} filters={filters} onChange={setFilters} />} />
+        search={{ value: filters.search, ariaLabel: "Buscar cliente",
+          onChange: search => setFilters(value => ({ ...value, search })) }}>
+        <CustomerReportFilters park={park} filters={filters} onChange={setFilters} />
+      </FiltersBar>
       <CustomersTab userId={userId} current={current} previous={previous} park={park}
         parkError={false} retryPark={() => {}} filters={filters} />
     </>;
@@ -56,12 +59,12 @@ it("renders cross-sell in both directions and filters the customer follow-up lis
   expect(within(customerC).getByTitle("Cruce en 19 días")).toHaveTextContent("19");
   expect(within(table).getByText("Pendiente", { exact: true })).toHaveClass("text-amber-700");
   expect(within(table).getByText("Sin verificar", { exact: true })).toHaveClass("text-muted-foreground");
-  expect(screen.queryByRole("searchbox")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Más filtros" }));
-  const panel = screen.getByRole("dialog", { name: "Filtros" });
-  fireEvent.change(within(panel).getByRole("searchbox"), { target: { value: "cliente b" } });
-  expect(within(table).queryByText("Cliente A")).toBeNull();
+  expect(screen.getByText("Todas las sucursales")).toBeVisible();
+  expect(screen.getByText("Todos los estados")).toBeVisible();
+  expect(within(table).queryByRole("searchbox")).toBeNull();
+  fireEvent.change(screen.getAllByRole("searchbox", { name: "Buscar cliente" })[0], { target: { value: "cliente b" } });
+  await waitFor(() => expect(within(table).queryByText("Cliente A")).toBeNull());
   expect(within(table).getByText("Cliente B")).toBeVisible();
-  fireEvent.click(within(panel).getByRole("button", { name: /Limpiar/ }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Limpiar búsqueda" })[0]);
   expect(within(table).getByText("Cliente A")).toBeVisible();
 });

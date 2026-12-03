@@ -284,16 +284,18 @@ export default function ServiceReport() {
         <TabsTrigger value="oportunidades">Oportunidades</TabsTrigger>
         {canSeeParkOpportunities && <TabsTrigger value="clientes">Clientes</TabsTrigger>}
       </TabsList>} />
-      <FiltersBar mobileContext={year + " · " + cutoff}
+      <FiltersBar key={customerView ? "clientes" : "informe"} mobileContext={year + " · " + cutoff}
+        search={customerView ? { value: customerFilters.search, placeholder: "Buscar cliente",
+          ariaLabel: "Buscar cliente", onChange: search => setCustomerFilters(filters => ({ ...filters, search })) } : undefined}
         activeCount={customerView ? activeCustomerFilters : activeView === "ordenes" ? Number(branch !== "all") + Number(brand !== "all") : 0}
         onClear={customerView ? () => setCustomerFilters(emptyCustomerFilters)
-          : activeView === "ordenes" ? () => { setBranch("all"); setBrand("all"); } : undefined}
-        expanded={customerView && <CustomerReportFilters park={customersPark.data} filters={customerFilters} onChange={setCustomerFilters} />}>
+          : activeView === "ordenes" ? () => { setBranch("all"); setBrand("all"); } : undefined}>
         <FilterSelect label="Año" placeholder="Año" value={String(year)} options={years.map(y => ({ label: String(y), value: String(y) }))}
           onChange={value => { const selected = Number(value); setYear(selected); if (selected === lastYear) setMonth(m => Math.min(m, lastMonth)); }} />
         <FilterSelect label="Acumulado hasta" placeholder="Mes" value={String(month)} options={monthOptions} onChange={value => setMonth(Number(value))} />
         {activeView === "ordenes" && <OrdersReportFilters rows={operationalOrders.data} branch={branch} brand={brand}
           setBranch={setBranch} setBrand={setBrand} />}
+        {customerView && <CustomerReportFilters park={customersPark.data} filters={customerFilters} onChange={setCustomerFilters} />}
       </FiltersBar>
       <TabsContent value="ordenes" className="mt-0 space-y-3">
         <OrdersReportTab key={[dates.to, branch, brand].join("|")} query={operationalOrders}

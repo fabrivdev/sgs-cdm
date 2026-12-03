@@ -1,11 +1,10 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CircleAlert, CircleCheck, CircleHelp, CircleMinus, Clock3 } from "lucide-react";
-import { FilterCustom, FilterSelect } from "@/components/filters/FiltersBar";
+import { FilterSelect } from "@/components/filters/FiltersBar";
 import { Panel, SectionHeader } from "@/components/layout/AppPrimitives";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { TableCell, TableFooter, TableRow } from "@/components/ui/table";
 import { useSalesTableSort } from "@/components/ventas/salesTableInteraction";
 import { loadUnifiedCoverage } from "@/lib/unifiedCoverage";
@@ -130,10 +129,6 @@ export function CustomerReportFilters({ park, filters, onChange }: {
 }) {
   const branches = [...new Set(park?.map(row => row.branch))].sort((a, b) => a.localeCompare(b, "es"));
   return <>
-    <FilterCustom label="Buscar cliente">
-      <Input type="search" aria-label="Buscar cliente" placeholder="Nombre del cliente" value={filters.search}
-        onChange={event => onChange({ ...filters, search: event.target.value })} />
-    </FilterCustom>
     <FilterSelect label="Sucursal" value={filters.branch} onChange={branch => onChange({ ...filters, branch })}
       placeholder="Sucursal" options={[{ value: "all", label: "Todas las sucursales" }, ...branches.map(label => ({ label, value: label }))]} />
     <FilterSelect label="Estado" value={filters.state} onChange={state => onChange({ ...filters, state })}
