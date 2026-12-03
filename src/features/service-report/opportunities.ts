@@ -3,8 +3,8 @@ import { canonicalMachineSubgroup, machineSubgroupLabel } from "@/lib/machineMod
 import type { UnifiedCoverage } from "@/lib/unifiedCoverage";
 import { reportChassisKey } from "./model";
 
-type ParkRow = { id: string; cliente_id: string | null; serie: string; subgrupo?: string | null;
-  subgrupo_personalizado?: string | null; clientes?: { sucursal: string | null } | null };
+export type ParkRow = { id: string; cliente_id: string | null; serie: string; subgrupo?: string | null;
+  subgrupo_personalizado?: string | null; clientes?: { sucursal: string | null; nombre?: string } | null };
 const unconfirmedType = "Sin tipo confirmado";
 const equipmentLabels = {
   TRACTORES: "Tractores", COSECHADORAS: "Cosechadoras", SEMBRADORAS: "Sembradoras",
@@ -25,7 +25,7 @@ export async function loadOpportunityPark(signal: AbortSignal) {
   let cursor: string | undefined;
   const size = 1000;
   for (;;) {
-    const query = supabase.from("parque_maquinas").select("id,cliente_id,serie,subgrupo,subgrupo_personalizado,clientes!parque_maquinas_cliente_id_fkey(sucursal)")
+    const query = supabase.from("parque_maquinas").select("id,cliente_id,serie,subgrupo,subgrupo_personalizado,clientes!parque_maquinas_cliente_id_fkey(sucursal,nombre)")
       .eq("activo", true).order("id").limit(size).abortSignal(signal);
     const { data, error } = await (cursor ? query.gt("id", cursor) : query);
     if (error) throw error;

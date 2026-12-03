@@ -306,6 +306,14 @@
       "related": ["OS", "factura", "cliente"]
     },
     {
+      "id": "servicios-venta-cruzada-clientes",
+      "title": "Venta cruzada en clientes del parque",
+      "module": "servicios",
+      "description": "Cruza repuestos netos positivos y atención registrada para clientes con chasis activos y cobertura verificable. Mide ambas direcciones a 30, 60 y 90 días sobre clientes con noventa días observables y actividades iniciales ordenables. Compara el mismo corte en propietarios verificables en ambos años y permite seguir clientes de un solo rubro por sucursal.",
+      "tables": ["ordenes_servicio_importadas", "parque_maquinas", "clientes", "facturacion_lineas_importadas"],
+      "related": ["servicios-oportunidades-posventa", "OS", "factura", "cliente"]
+    },
+    {
       "id": "linea-factura",
       "title": "Línea canónica de facturación",
       "module": "ventas",

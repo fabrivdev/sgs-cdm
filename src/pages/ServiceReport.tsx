@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { loadReportBilling, loadReportOrders, MIN_YEAR, MONTHS, summarizeReport, TIME_LABELS, TIME_TYPES, yearWindow } from "@/features/service-report/model";
 import { OrdersReportFilters, OrdersReportTab, useOrdersReportQuery } from "@/features/service-report/OrdersReportTab";
 import { OpportunitiesTab } from "@/features/service-report/OpportunitiesTab";
+import { CustomersTab } from "@/features/service-report/CustomersTab";
 
 const number = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 1 });
 const integer = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 0 });
@@ -214,7 +215,7 @@ export default function ServiceReport() {
   const [view, setView] = useState(canBill ? "servicios" : "posventa");
   const [branch, setBranch] = useState("all");
   const [brand, setBrand] = useState("all");
-  const activeView = !canBill && view === "servicios" ? "posventa" : view;
+  const activeView = (!canBill && view === "servicios") || (!canSeeParkOpportunities && view === "clientes") ? "posventa" : view;
   const cutoffDay = year === now.year && month === now.month ? now.day : undefined;
   const dates = yearWindow(year, month, cutoffDay);
   const cutoff = "Ene–" + MONTHS[month - 1] + (cutoffDay && dates.to !== yearWindow(year, month).to ? " · al " + cutoffDay : "");
@@ -264,11 +265,13 @@ export default function ServiceReport() {
   const customerChange = change(current.customers, previous.customers);
   return <Tabs value={activeView} onValueChange={setView} className="min-w-0">
     <PageShell>
-      <PageHeader title="Informe" tabs={<TabsList aria-label="Vistas del informe de servicios">
+      <PageHeader title="Informe" tabs={<TabsList aria-label="Vistas del informe de servicios"
+        className={canSeeParkOpportunities ? "max-[420px]:grid max-[420px]:grid-cols-3" : undefined}>
         {canBill && <TabsTrigger value="servicios">Servicios</TabsTrigger>}
         <TabsTrigger value="ordenes">Órdenes</TabsTrigger>
         <TabsTrigger value="posventa">Atención</TabsTrigger>
         <TabsTrigger value="oportunidades">Oportunidades</TabsTrigger>
+        {canSeeParkOpportunities && <TabsTrigger value="clientes">Clientes</TabsTrigger>}
       </TabsList>} />
       <FiltersBar mobileContext={year + " · " + cutoff}
         activeCount={activeView === "ordenes" ? Number(branch !== "all") + Number(brand !== "all") : 0}
@@ -286,6 +289,9 @@ export default function ServiceReport() {
       <TabsContent value="oportunidades" className="mt-0 space-y-3">
         <OpportunitiesTab userId={user?.id} current={dates} previous={yearWindow(year - 1, month, cutoffDay)} canSeeParts={canSeeParkOpportunities} />
       </TabsContent>
+      {canSeeParkOpportunities && <TabsContent value="clientes" className="mt-0 space-y-3">
+        <CustomersTab userId={user?.id} current={dates} previous={yearWindow(year - 1, month, cutoffDay)} />
+      </TabsContent>}
       {canBill && <TabsContent value="servicios" className="mt-0 space-y-3">
         {!orders.data || !billing.data ? <QueryState error={orders.isError || billing.isError} retry={() => { void orders.refetch(); void billing.refetch(); }} /> : <>
           <KpiStrip>
