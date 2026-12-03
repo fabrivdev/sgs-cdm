@@ -305,7 +305,7 @@ export default function ServiceReport() {
         <OpportunitiesTab userId={user?.id} current={dates} previous={yearWindow(year - 1, month, cutoffDay)} canSeeParts={canSeeParkOpportunities} />
       </TabsContent>
       {canSeeParkOpportunities && <TabsContent value="clientes" className="mt-0 space-y-3">
-        <CustomersTab userId={user?.id} current={dates} previous={yearWindow(year - 1, month, cutoffDay)}
+        <CustomersTab userId={user?.id} current={dates}
           park={customersPark.data} parkError={customersPark.isError} retryPark={() => void customersPark.refetch()} filters={customerFilters} />
       </TabsContent>}
       {canBill && <TabsContent value="servicios" className="mt-0 space-y-3">

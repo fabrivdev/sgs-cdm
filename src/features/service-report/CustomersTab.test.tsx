@@ -16,16 +16,11 @@ it("renders cross-sell in both directions and filters the customer follow-up lis
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   const userId = "test-user";
   const current = { from: "2026-01-01", to: "2026-11-30" };
-  const previous = { from: "2025-01-01", to: "2025-11-30" };
   const client = new QueryClient();
   client.setQueryData(["oportunidades-repuestos-servicio", userId, current.from, current.to], {
     ...current, version: 1, policy: "all_park_closed_or_completed_v2", owners: ["A", "B", "C", "D", "E"],
     parts: [["A", "2026-01-15", 100], ["C", "2026-01-01", 50], ["D", "2026-09-03", 50]],
     services: [["B", "2026-02-15", "OS-1", "cierre"], ["C", "2026-01-20", "OS-2", "cierre"]], uncertainOwners: ["E"],
-  } satisfies UnifiedCoverage);
-  client.setQueryData(["oportunidades-repuestos-servicio", userId, previous.from, previous.to], {
-    ...previous, version: 1, policy: "all_park_closed_or_completed_v2", owners: ["A", "B", "C"],
-    parts: [["A", "2025-01-30", 100]], services: [], uncertainOwners: [],
   } satisfies UnifiedCoverage);
   const park = crossSellPark(["A", "B", "C", "D", "E"].map((id, n) => ({
     id, serie: "A4300" + n, cliente_id: id, clientes: { sucursal: "Santa Rita", nombre: "Cliente " + id },
@@ -39,15 +34,15 @@ it("renders cross-sell in both directions and filters the customer follow-up lis
           onChange: search => setFilters(value => ({ ...value, search })) }}>
         <CustomerReportFilters park={park} filters={filters} onChange={setFilters} />
       </FiltersBar>
-      <CustomersTab userId={userId} current={current} previous={previous} park={park}
+      <CustomersTab userId={userId} current={current} park={park}
         parkError={false} retryPark={() => {}} filters={filters} />
     </>;
   }
   render(<QueryClientProvider client={client}><Report /></QueryClientProvider>);
-  expect(screen.getByText("Servicio → Repuestos")).toBeVisible();
-  expect(screen.getByText("Repuestos → Servicio")).toBeVisible();
   expect(screen.queryByRole("region", { name: "Indicadores" })).toBeNull();
   const table = screen.getByRole("table");
+  expect(table.querySelector("tfoot")).toBeNull();
+  expect(table.parentElement?.style.maxHeight).toBe("");
   const customerA = within(table).getByText("Cliente A").closest("tr")!;
   expect(within(customerA).getByText("Prioridad alta")).toHaveClass("text-destructive");
   expect(within(customerA).getAllByRole("cell").map(cell => cell.textContent)).toEqual([

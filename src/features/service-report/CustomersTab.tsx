@@ -5,18 +5,13 @@ import { FilterSelect } from "@/components/filters/FiltersBar";
 import { Panel, SectionHeader } from "@/components/layout/AppPrimitives";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
 import { Button } from "@/components/ui/button";
-import { TableCell, TableFooter, TableRow } from "@/components/ui/table";
 import { useSalesTableSort } from "@/components/ventas/salesTableInteraction";
 import { loadUnifiedCoverage } from "@/lib/unifiedCoverage";
 import { cn } from "@/lib/utils";
-import { crossSellReport, verifiedCustomers, type crossSellPark } from "./customerCrossSell";
+import { crossSellCustomers, type crossSellPark } from "./customerCrossSell";
 import type { ReportWindow } from "./model";
 
-type Report = ReturnType<typeof crossSellReport>;
-type Customer = Report["customers"][number];
-type Cohort = Report["cohorts"]["parts"];
-const number = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 1 });
-const pct = (value: number, base: number) => base ? number.format(value * 100 / base) + " %" : "—";
+type Customer = ReturnType<typeof crossSellCustomers>[number];
 const date = (iso: string) => iso.split("-").reverse().join("/");
 const stateLabel = { both: "Ambos rubros", parts: "Ofrecer servicio", service: "Ofrecer repuestos",
   neither: "Sin actividad", unverified: "Sin verificar" };
@@ -77,48 +72,13 @@ const columns: CompactListColumn<Customer>[] = [
     render: row => row.service ? date(row.service.last) : "—" },
 ];
 
-function Conversion({ label, current, previous, year }: { label: string; current: Cohort; previous?: Cohort; year: string }) {
-  const rate = current.eligible ? current.converted[2] / current.eligible : null;
-  const prior = previous?.eligible ? previous.converted[2] / previous.eligible : null;
-  const change = rate == null || prior == null ? null : (rate - prior) * 100;
-  return <span className="inline-flex items-center gap-2 whitespace-nowrap"
-    title={`${current.converted[2]} de ${current.eligible} clientes con 90 días observables · 30 d: ${pct(current.converted[0], current.eligible)} · 60 d: ${pct(current.converted[1], current.eligible)}`}>
-    <span>{label}</span><strong>{pct(current.converted[2], current.eligible)}</strong>
-    {previous && <span className="text-muted-foreground">{year} · {pct(previous.converted[2], previous.eligible)}</span>}
-    {change != null && <span className={cn("font-semibold tabular-nums", change > 0 ? "text-emerald-700 dark:text-emerald-400" : change < 0 && "text-destructive")}>
-      {change > 0 ? "+" : ""}{number.format(change)} p. p.
-    </span>}
-  </span>;
-}
-
-function CustomerTable({ report, comparison, previous, priorYear }: { report: Report; comparison?: Report; previous?: Report; priorYear: string }) {
-  const byAge = useMemo(() => [...report.customers].sort((a, b) => (b.days ?? -1) - (a.days ?? -1)
-    || b.machines - a.machines || a.name.localeCompare(b.name, "es")), [report.customers]);
+function CustomerTable({ customers }: { customers: Customer[] }) {
+  const byAge = useMemo(() => [...customers].sort((a, b) => (b.days ?? -1) - (a.days ?? -1)
+    || b.machines - a.machines || a.name.localeCompare(b.name, "es")), [customers]);
   const { ordered, sort, toggleSort } = useSalesTableSort(byAge, columns, { key: "priority", direction: "desc" });
-  const open = report.counts.parts + report.counts.service;
-  const urgent = report.customers.filter(row => priority(row) === 3).length;
-  const withActivity = report.total - report.counts.neither;
-  return <CompactListTable rows={ordered} columns={columns} id={row => row.id}
+  return <CompactListTable rows={ordered} columns={columns} id={row => row.id} maxVisibleRows={20}
     label="Venta cruzada por cliente" sort={sort} onSort={toggleSort}
-    className="min-w-[1120px] max-sm:[&_td>div]:whitespace-nowrap"
-    footer={<TableFooter className="whitespace-nowrap bg-muted text-xs md:sticky md:bottom-0 md:z-[1]">
-      <TableRow className="h-9">
-        <TableCell colSpan={10}>
-          {number.format(report.customers.length)} clientes · {number.format(report.counts.both)} en ambos rubros ({pct(report.counts.both, withActivity)} de quienes tuvieron actividad) · {number.format(open)} oportunidades · <span className={cn(urgent > 0 && "text-destructive")}>{number.format(urgent)} de prioridad alta</span>
-          {report.excluded > 0 && " · " + number.format(report.excluded) + " sin verificar"}
-        </TableCell>
-      </TableRow>
-      {comparison && <TableRow className="h-9">
-        <TableCell colSpan={10}>
-          <div className="inline-flex items-center gap-4">
-            <span className="text-muted-foreground">Conversión a 90 días</span>
-            <Conversion label="Repuestos → Servicio" current={comparison.cohorts.parts} previous={previous?.cohorts.parts} year={priorYear} />
-            <Conversion label="Servicio → Repuestos" current={comparison.cohorts.service} previous={previous?.cohorts.service} year={priorYear} />
-          </div>
-        </TableCell>
-      </TableRow>}
-    </TableFooter>}
-  />;
+    className="min-w-[1120px] max-sm:[&_td>div]:whitespace-nowrap" />;
 }
 
 type CustomerPark = ReturnType<typeof crossSellPark>;
@@ -139,35 +99,23 @@ export function CustomerReportFilters({ park, filters, onChange }: {
   </>;
 }
 
-export function CustomersTab({ userId, current, previous, park, parkError, retryPark, filters: { branch, search, state } }: {
-  userId?: string; current: ReportWindow; previous: ReportWindow; park?: CustomerPark;
+export function CustomersTab({ userId, current, park, parkError, retryPark, filters: { branch, search, state } }: {
+  userId?: string; current: ReportWindow; park?: CustomerPark;
   parkError: boolean; retryPark: () => void; filters: CustomerFilters;
 }) {
   const currentQuery = useQuery({ queryKey: ["oportunidades-repuestos-servicio", userId, current.from, current.to],
     queryFn: ({ signal }) => loadUnifiedCoverage(current.from, current.to, signal), enabled: !!userId, staleTime: 60_000 });
-  const priorQuery = useQuery({ queryKey: ["oportunidades-repuestos-servicio", userId, previous.from, previous.to],
-    queryFn: ({ signal }) => loadUnifiedCoverage(previous.from, previous.to, signal), enabled: !!userId, staleTime: 60_000 });
-  const reports = useMemo(() => {
+  const customers = useMemo(() => {
     if (!park || !currentQuery.data) return;
     const needle = search.trim().toLocaleUpperCase("es");
     const scoped = park.filter(row => (branch === "all" || row.branch === branch) && row.name.toLocaleUpperCase("es").includes(needle));
-    const activity = crossSellReport(currentQuery.data, scoped);
-    const allowed = new Set(activity.customers.filter(row => state === "high" ? priority(row) === 3 : row.segment === state).map(row => row.id));
-    const selected = state === "all" ? scoped : scoped.filter(row => allowed.has(row.id));
-    const current = state === "all" ? activity : crossSellReport(currentQuery.data, selected);
-    if (state !== "all") return { current };
-    if (!priorQuery.data) return { current, comparison: current };
-    const currentOwners = verifiedCustomers(currentQuery.data);
-    const priorOwners = verifiedCustomers(priorQuery.data);
-    const comparable = selected.filter(row => currentOwners.has(row.id) && priorOwners.has(row.id));
-    return { current, comparison: crossSellReport(currentQuery.data, comparable),
-      previous: crossSellReport(priorQuery.data, comparable) };
-  }, [park, currentQuery.data, priorQuery.data, branch, search, state]);
+    const rows = crossSellCustomers(currentQuery.data, scoped);
+    return state === "all" ? rows : rows.filter(row => state === "high" ? priority(row) === 3 : row.segment === state);
+  }, [park, currentQuery.data, branch, search, state]);
   const error = currentQuery.isError || parkError;
   return <Panel>
     <SectionHeader title="Venta cruzada por cliente" />
-    {reports ? reports.current.customers.length ? <CustomerTable report={reports.current} comparison={reports.comparison}
-      previous={reports.previous} priorYear={previous.from.slice(0, 4)} />
+    {customers ? customers.length ? <CustomerTable customers={customers} />
       : <p className="py-6 text-center text-sm text-muted-foreground">Sin clientes para este filtro.</p>
       : <div className="space-y-2 py-6 text-center text-sm">
         <p role={error ? "alert" : "status"}>{error ? "No se pudieron cargar los datos de clientes." : "Cargando clientes…"}</p>

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SalesSortButton } from "@/components/ventas/SalesTableControls";
@@ -26,17 +26,38 @@ const visibility = {
 const axis = (align?: SalesColumn<unknown>["align"]) => align === "center" ? "text-center" : align === "right" ? "text-right" : "text-left";
 
 /** Presentation only: callers supply their complete, filtered, ordered rows. */
-export function CompactListTable<T>({ rows, columns, mobileColumns, id, label, sort, onSort, heading, status, onSelect, rowClassName, actions, className, footer }: {
+export function CompactListTable<T>({ rows, columns, mobileColumns, id, label, sort, onSort, heading, status, onSelect, rowClassName, actions, className, maxVisibleRows }: {
   rows: readonly T[]; columns: readonly CompactListColumn<T>[]; id: (row: T) => string; label: string;
   mobileColumns?: readonly CompactListColumn<T>[];
   sort?: SalesSort; onSort?: (key: string) => void; heading?: (key: string) => ReactNode;
   status?: ReactNode; onSelect?: (row: T) => void; rowClassName?: (row: T) => string;
-  actions?: { width: string; render: (row: T) => ReactNode }; className?: string; footer?: ReactNode;
+  actions?: { width: string; render: (row: T) => ReactNode }; className?: string; maxVisibleRows?: number;
 }) {
   const phone = useIsMobile(640);
   const displayedColumns = phone && mobileColumns ? mobileColumns : columns;
-  return <Table className={cn("compact-list-table table-fixed", className)} aria-label={label}
-    containerClassName={scrollTableClass(rows.length)}>
+  const tableRef = useRef<HTMLTableElement>(null);
+  useLayoutEffect(() => {
+    const table = tableRef.current;
+    const container = table?.parentElement;
+    if (!table || !container || !maxVisibleRows || rows.length <= maxVisibleRows || status) return;
+    const lastVisible = table.tBodies[0]?.rows[maxVisibleRows - 1];
+    if (!lastVisible) return;
+    const fitRows = () => {
+      const rowBottom = lastVisible.getBoundingClientRect().bottom - table.getBoundingClientRect().top;
+      const scrollbarHeight = container.offsetHeight - container.clientHeight;
+      if (rowBottom > 0) container.style.maxHeight = Math.ceil(rowBottom + scrollbarHeight) + "px";
+    };
+    fitRows();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(fitRows);
+    observer?.observe(container);
+    observer?.observe(table);
+    return () => {
+      observer?.disconnect();
+      container.style.removeProperty("max-height");
+    };
+  }, [maxVisibleRows, rows, status]);
+  return <Table ref={tableRef} className={cn("compact-list-table table-fixed", className)} aria-label={label}
+    containerClassName={maxVisibleRows ? undefined : scrollTableClass(rows.length)}>
     <colgroup>{displayedColumns.map(column => <col key={column.key} style={column.widthPx ? {width:column.widthPx} : undefined} className={cn(column.width, column.hiddenBelow && visibility[column.hiddenBelow][0])} />)}
       {actions && <col className={actions.width} />}</colgroup>
     <TableHeader className="sticky top-0 z-10 bg-card"><TableRow>{displayedColumns.map((column, index) => <TableHead key={column.key}
@@ -63,7 +84,6 @@ export function CompactListTable<T>({ rows, columns, mobileColumns, id, label, s
         <div className="min-w-0 truncate max-sm:whitespace-normal">{column.render ? column.render(row) : String(column.value(row) ?? "—")}</div>
       </TableCell>)}{actions && <TableCell className="overflow-hidden whitespace-nowrap px-0 py-2"><div className="flex items-center justify-center gap-1">{actions.render(row)}</div></TableCell>}
     </TableRow>)}</TableBody>
-    {footer}
   </Table>;
 }
 
