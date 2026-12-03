@@ -55,6 +55,29 @@ export function ServiceContinuity({ report, priorYear, currentYear }: {
   </div>;
 }
 
+export function EquipmentCoverage({ equipment }: { equipment: Profile["equipment"] }) {
+  return <div className="min-w-0">
+    <ul className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-sm bg-amber-500/80" />Sin servicio registrado</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-sm bg-primary/55" />Con servicio registrado</li>
+    </ul>
+    <dl aria-label="Cobertura de clientes compradores de repuestos por tipo de máquina en su parque">
+      {equipment.map(({ label, buyers, open }) => {
+        const share = open / buyers;
+        return <div key={label} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-t py-2.5 text-xs sm:grid-cols-[8rem_minmax(0,1fr)_7rem]">
+          <dt className="font-medium">{label}</dt>
+          <dd aria-hidden="true" className="col-span-2 row-start-2 h-2.5 overflow-hidden rounded-sm bg-primary/55 sm:col-span-1 sm:col-start-2 sm:row-start-1">
+            <div className="h-full bg-amber-500/80" style={{ width: `${share * 100}%` }} />
+          </dd>
+          <dd className="col-start-2 row-start-1 whitespace-nowrap text-right tabular-nums sm:col-start-3">
+            <strong>{percent.format(share)}</strong> <span className="text-muted-foreground">· {number.format(open)} de {number.format(buyers)}</span>
+          </dd>
+        </div>;
+      })}
+    </dl>
+  </div>;
+}
+
 export function OpportunityTrend({ trend }: { trend: Profile["trend"] }) {
   const series = trend.map((row, index) => ({ ...row, name: MONTHS[Number(row.month.slice(5, 7)) - 1],
     previousClients: trend[index - 1]?.clients,

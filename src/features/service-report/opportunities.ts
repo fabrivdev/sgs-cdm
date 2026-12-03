@@ -1,15 +1,21 @@
 import { supabase } from "@/integrations/supabase/client";
+import { canonicalMachineSubgroup } from "@/lib/machineModels";
 import type { UnifiedCoverage } from "@/lib/unifiedCoverage";
 import { reportChassisKey } from "./model";
 
-type ParkRow = { id: string; cliente_id: string | null; serie: string; clientes?: { sucursal: string | null; nombre?: string | null } | null };
+type ParkRow = { id: string; cliente_id: string | null; serie: string; subgrupo?: string | null; clientes?: { sucursal: string | null } | null };
+const equipmentLabels = {
+  TRACTORES: "Tractores", COSECHADORAS: "Cosechadoras", SEMBRADORAS: "Sembradoras",
+  PULVERIZADORAS: "Pulverizadoras", PICADORAS: "Picadoras", OTRO: "Otros equipos",
+} as const;
+type EquipmentType = keyof typeof equipmentLabels;
 
 export async function loadOpportunityPark(signal: AbortSignal) {
   const rows: ParkRow[] = [];
   let cursor: string | undefined;
   const size = 1000;
   for (;;) {
-    const query = supabase.from("parque_maquinas").select("id,cliente_id,serie,clientes!parque_maquinas_cliente_id_fkey(sucursal,nombre)")
+    const query = supabase.from("parque_maquinas").select("id,cliente_id,serie,subgrupo,clientes!parque_maquinas_cliente_id_fkey(sucursal)")
       .eq("activo", true).order("id").limit(size).abortSignal(signal);
     const { data, error } = await (cursor ? query.gt("id", cursor) : query);
     if (error) throw error;
@@ -19,17 +25,25 @@ export async function loadOpportunityPark(signal: AbortSignal) {
   }
 }
 
-export function opportunityParkSize(park: ParkRow[]) {
-  const byChassis = new Map<string, string | null>();
+function opportunityMachines(park: ParkRow[]) {
+  const byChassis = new Map<string, { owner: string; type: EquipmentType } | null>();
   for (const row of park) {
     const chassis = reportChassisKey(row.serie);
     if (!chassis) continue;
-    if (!byChassis.has(chassis)) byChassis.set(chassis, row.cliente_id);
-    else if (byChassis.get(chassis) !== row.cliente_id) byChassis.set(chassis, null);
+    const subgroup = canonicalMachineSubgroup(row.subgrupo);
+    const type = subgroup === "SUELO" || subgroup === "PLATAFORMAS/CABEZALES" ? "OTRO" : subgroup;
+    const existing = byChassis.get(chassis);
+    if (existing === undefined) byChassis.set(chassis, row.cliente_id ? { owner: row.cliente_id, type } : null);
+    else if (existing && existing.owner !== row.cliente_id) byChassis.set(chassis, null);
+    else if (existing && existing.type !== type) existing.type = "OTRO";
   }
+  return [...byChassis.values()].filter(machine => machine !== null);
+}
+
+export function opportunityParkSize(park: ParkRow[]) {
   const machines = new Map<string, number>();
-  for (const owner of byChassis.values()) {
-    if (owner) machines.set(owner, (machines.get(owner) ?? 0) + 1);
+  for (const { owner } of opportunityMachines(park)) {
+    machines.set(owner, (machines.get(owner) ?? 0) + 1);
   }
   return machines;
 }
@@ -87,6 +101,13 @@ export function partsOpportunities(coverage: UnifiedCoverage, park: ReadonlyMap<
   const customers = new Map(equipment.filter(row => row.cliente_id && row.clientes)
     .map(row => [row.cliente_id!, row.clientes!]));
   const branchFor = (id: string) => customers.get(id)?.sucursal?.trim() || "Sin sucursal";
+  const typesByOwner = new Map<string, Set<EquipmentType>>();
+  for (const { owner, type } of opportunityMachines(equipment)) {
+    const types = typesByOwner.get(owner) ?? new Set<EquipmentType>();
+    types.add(type);
+    typesByOwner.set(owner, types);
+  }
+  const byEquipment = new Map<EquipmentType, { label: string; buyers: number; open: number }>();
   const branches = new Map<string, { label: string; parkClients: number; buyers: number; open: number }>();
   for (const id of park.keys()) {
     const label = branchFor(id);
@@ -95,27 +116,31 @@ export function partsOpportunities(coverage: UnifiedCoverage, park: ReadonlyMap<
     branches.set(label, branch);
   }
   const monthly = new Map<string, Map<string, number>>();
-  const lastPurchase = new Map<string, string>();
   for (const [id, date, amount] of coverage.parts) {
     if (!park.has(id) || uncertain.has(id)) continue;
     const months = monthly.get(id) ?? new Map<string, number>();
     const month = date.slice(0, 7);
     months.set(month, (months.get(month) ?? 0) + Math.round(amount * 100));
     monthly.set(id, months);
-    if (Math.round(amount * 100) > 0 && date > (lastPurchase.get(id) ?? "")) lastPurchase.set(id, date);
   }
-  const prospects: { id: string; name: string; branch: string; machines: number; purchase: string }[] = [];
+  let clients = 0;
   let repeat = 0;
   for (const [id, monthTotals] of monthly) {
     if ([...monthTotals.values()].reduce((sum, amount) => sum + amount, 0) <= 0) continue;
     const label = branchFor(id);
     const branch = branches.get(label)!;
     branch.buyers++;
-    if (service.has(id)) continue;
+    const withoutService = !service.has(id);
+    for (const type of typesByOwner.get(id) ?? []) {
+      const row = byEquipment.get(type) ?? { label: equipmentLabels[type], buyers: 0, open: 0 };
+      row.buyers++;
+      if (withoutService) row.open++;
+      byEquipment.set(type, row);
+    }
+    if (!withoutService) continue;
     branch.open++;
+    clients++;
     const months = [...monthTotals.values()].filter(amount => amount > 0).length;
-    prospects.push({ id, name: customers.get(id)?.nombre?.trim() || "Cliente sin nombre",
-      branch: label, machines: park.get(id)!, purchase: lastPurchase.get(id)! });
     if (months > 1) repeat++;
   }
   const firstService = new Map<string, string>();
@@ -142,6 +167,7 @@ export function partsOpportunities(coverage: UnifiedCoverage, park: ReadonlyMap<
     trend.push({ month, buyers, clients });
     cursor.setUTCMonth(cursor.getUTCMonth() + 1);
   }
-  return { clients: prospects.length, repeat, prospects, trend,
+  return { clients, repeat, trend,
+    equipment: [...byEquipment.values()].sort((a, b) => b.open - a.open || b.buyers - a.buyers || a.label.localeCompare(b.label, "es")),
     branches: [...branches.values()].sort((a, b) => b.open - a.open || a.label.localeCompare(b.label)) };
 }

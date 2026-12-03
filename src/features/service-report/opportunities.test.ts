@@ -32,15 +32,17 @@ it("separates first-time, recovered and late previous-year customers at a partia
   });
 });
 
-it("reconciles contact prospects, the monthly trend and branch coverage with active owners", () => {
-  const row = (id: string, owner: string, serie: string) => ({ id, serie, cliente_id: owner, clientes: {
+it("counts each buyer once per equipment type and keeps the monthly and branch totals", () => {
+  const row = (id: string, owner: string, serie: string, subgrupo = "TRACTORES") => ({ id, serie, subgrupo, cliente_id: owner, clientes: {
     sucursal: owner === "E" ? "Misiones" : owner === "F" ? "Loma Plata" : "Santa Rita",
   } });
-  const equipment = [row("1", "A", "A-43001"), row("2", "A", "A43001"), row("3", "A", "A43002"),
-    row("4", "A", "A43003"), row("5", "B", "A-43003"), row("6", "C", "A43004"), row("7", "D", "A43005"),
-    row("8", "E", "A43006"), row("9", "B", "A43007"), row("10", "F", "A43008")];
+  const equipment = [row("1", "A", "A-43001"), row("2", "A", "A43001"), row("3", "A", "A43002", "SEMBRADORAS"),
+    row("4", "A", "A43003", "COSECHADORAS"), row("5", "B", "A-43003", "COSECHADORAS"),
+    row("6", "C", "A43004", "PULVERIZADORAS"), row("7", "D", "A43005", "PULVERIZADORAS"),
+    row("8", "E", "A43006", "PLANTADORA / SEMBRADORA"), row("9", "B", "A43007"), row("10", "F", "A43008"),
+    row("11", "A", "A43009")];
   const park = opportunityParkSize(equipment);
-  expect(park.get("A")).toBe(2);
+  expect(park.get("A")).toBe(3);
   const result = partsOpportunities({
     ...current,
     owners: [...current.owners, "F", "G"],
@@ -48,8 +50,9 @@ it("reconciles contact prospects, the monthly trend and branch coverage with act
     services: [["B", "2026-02-10", "OS1", "cierre"]],
   }, park, equipment);
   expect(result).toMatchObject({ clients: 2, repeat: 1 });
-  expect(result.prospects.map(({ id, machines, purchase }) => [id, machines, purchase])).toEqual([
-    ["A", 2, "2026-04-15"], ["E", 1, "2026-01-15"],
+  expect(result.equipment).toEqual([
+    { label: "Sembradoras", buyers: 2, open: 2 },
+    { label: "Tractores", buyers: 2, open: 1 },
   ]);
   expect(result.trend.map(row => row.clients)).toEqual([4, 3, 3, 3, 3, 2]);
   expect(result.trend.map(row => row.buyers)).toEqual([4, 4, 4, 4, 4, 3]);

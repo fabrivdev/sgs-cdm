@@ -2,8 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { KpiItem, KpiStrip, Panel, SectionHeader } from "@/components/layout/AppPrimitives";
 import { loadUnifiedCoverage } from "@/lib/unifiedCoverage";
-import { BranchOpportunities, OpportunityTrend, ServiceContinuity } from "./OpportunityCharts";
-import { ContactPriorityChart } from "./ContactPriorityChart";
+import { BranchOpportunities, EquipmentCoverage, OpportunityTrend, ServiceContinuity } from "./OpportunityCharts";
 import { customerTransitions, loadOpportunityHistory, loadOpportunityPark, opportunityParkSize, partsOpportunities } from "./opportunities";
 import type { ReportWindow } from "./model";
 
@@ -48,10 +47,10 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
         empty={previousData.isError || currentData.isError || park.isError ? "No se pudo comprobar la cobertura de ambos períodos." : transitions ? "Sin clientes comparables al corte." : "Cargando cobertura…"}>
         {!!transitions?.clients && <ServiceContinuity report={transitions} priorYear={priorYear} currentYear={currentYear} />}
       </ChartPanel>
-      <ChartPanel title="Prioridad de contacto"
-        empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : history.isError ? "Historial de atención no disponible." :
-          opportunities && !opportunities.clients ? "Sin compradores de repuestos pendientes de atención." : "Cargando historial de atención…"}>
-        {!!opportunities?.clients && history.data && <ContactPriorityChart prospects={opportunities.prospects} history={history.data} cutoff={current.to} />}
+      <ChartPanel title="Cobertura por tipo de máquina"
+        empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : opportunities ?
+          "Sin compradores de repuestos en el período." : "Cargando cobertura…"}>
+        {!!opportunities?.equipment.length && <EquipmentCoverage equipment={opportunities.equipment} />}
       </ChartPanel>
       <ChartPanel title="Compras de repuestos y cobertura de servicio"
         empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : "Cargando cobertura…"}>
