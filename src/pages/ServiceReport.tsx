@@ -13,7 +13,11 @@ import { cn } from "@/lib/utils";
 import { loadReportBilling, loadReportOrders, MIN_YEAR, MONTHS, summarizeReport, TIME_LABELS, TIME_TYPES, yearWindow } from "@/features/service-report/model";
 import { OrdersReportFilters, OrdersReportTab, useOrdersReportQuery } from "@/features/service-report/OrdersReportTab";
 import { OpportunitiesTab } from "@/features/service-report/OpportunitiesTab";
-import { CustomersTab } from "@/features/service-report/CustomersTab";
+import { CustomerReportFilters, CustomersTab } from "@/features/service-report/CustomersTab";
+import { crossSellPark } from "@/features/service-report/customerCrossSell";
+import { loadOpportunityPark } from "@/features/service-report/opportunities";
+
+const emptyCustomerFilters = { branch: "all", search: "", state: "all" };
 
 const number = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 1 });
 const integer = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 0 });
@@ -215,7 +219,14 @@ export default function ServiceReport() {
   const [view, setView] = useState(canBill ? "servicios" : "posventa");
   const [branch, setBranch] = useState("all");
   const [brand, setBrand] = useState("all");
+  const [customerFilters, setCustomerFilters] = useState(emptyCustomerFilters);
   const activeView = (!canBill && view === "servicios") || (!canSeeParkOpportunities && view === "clientes") ? "posventa" : view;
+  const customerView = activeView === "clientes";
+  const customersPark = useQuery({ queryKey: ["oportunidades-parque-chasis", user?.id],
+    queryFn: ({ signal }) => loadOpportunityPark(signal), select: crossSellPark,
+    enabled: Boolean(user?.id) && customerView, staleTime: 60_000 });
+  const activeCustomerFilters = Number(!!customerFilters.search.trim())
+    + Number(customerFilters.branch !== "all") + Number(customerFilters.state !== "all");
   const cutoffDay = year === now.year && month === now.month ? now.day : undefined;
   const dates = yearWindow(year, month, cutoffDay);
   const cutoff = "Ene–" + MONTHS[month - 1] + (cutoffDay && dates.to !== yearWindow(year, month).to ? " · al " + cutoffDay : "");
@@ -274,8 +285,10 @@ export default function ServiceReport() {
         {canSeeParkOpportunities && <TabsTrigger value="clientes">Clientes</TabsTrigger>}
       </TabsList>} />
       <FiltersBar mobileContext={year + " · " + cutoff}
-        activeCount={activeView === "ordenes" ? Number(branch !== "all") + Number(brand !== "all") : 0}
-        onClear={activeView === "ordenes" ? () => { setBranch("all"); setBrand("all"); } : undefined}>
+        activeCount={customerView ? activeCustomerFilters : activeView === "ordenes" ? Number(branch !== "all") + Number(brand !== "all") : 0}
+        onClear={customerView ? () => setCustomerFilters(emptyCustomerFilters)
+          : activeView === "ordenes" ? () => { setBranch("all"); setBrand("all"); } : undefined}
+        expanded={customerView && <CustomerReportFilters park={customersPark.data} filters={customerFilters} onChange={setCustomerFilters} />}>
         <FilterSelect label="Año" placeholder="Año" value={String(year)} options={years.map(y => ({ label: String(y), value: String(y) }))}
           onChange={value => { const selected = Number(value); setYear(selected); if (selected === lastYear) setMonth(m => Math.min(m, lastMonth)); }} />
         <FilterSelect label="Acumulado hasta" placeholder="Mes" value={String(month)} options={monthOptions} onChange={value => setMonth(Number(value))} />
@@ -290,7 +303,8 @@ export default function ServiceReport() {
         <OpportunitiesTab userId={user?.id} current={dates} previous={yearWindow(year - 1, month, cutoffDay)} canSeeParts={canSeeParkOpportunities} />
       </TabsContent>
       {canSeeParkOpportunities && <TabsContent value="clientes" className="mt-0 space-y-3">
-        <CustomersTab userId={user?.id} current={dates} previous={yearWindow(year - 1, month, cutoffDay)} />
+        <CustomersTab userId={user?.id} current={dates} previous={yearWindow(year - 1, month, cutoffDay)}
+          park={customersPark.data} parkError={customersPark.isError} retryPark={() => void customersPark.refetch()} filters={customerFilters} />
       </TabsContent>}
       {canBill && <TabsContent value="servicios" className="mt-0 space-y-3">
         {!orders.data || !billing.data ? <QueryState error={orders.isError || billing.isError} retry={() => { void orders.refetch(); void billing.refetch(); }} /> : <>

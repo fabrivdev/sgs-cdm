@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CircleAlert, CircleCheck, CircleHelp, CircleMinus, Clock3 } from "lucide-react";
-import { FilterSelect } from "@/components/filters/FiltersBar";
-import { CompactToolbar, Panel, SectionHeader } from "@/components/layout/AppPrimitives";
+import { FilterCustom, FilterSelect } from "@/components/filters/FiltersBar";
+import { Panel, SectionHeader } from "@/components/layout/AppPrimitives";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,9 +10,8 @@ import { TableCell, TableFooter, TableRow } from "@/components/ui/table";
 import { useSalesTableSort } from "@/components/ventas/salesTableInteraction";
 import { loadUnifiedCoverage } from "@/lib/unifiedCoverage";
 import { cn } from "@/lib/utils";
-import { crossSellPark, crossSellReport, verifiedCustomers } from "./customerCrossSell";
+import { crossSellReport, verifiedCustomers, type crossSellPark } from "./customerCrossSell";
 import type { ReportWindow } from "./model";
-import { loadOpportunityPark } from "./opportunities";
 
 type Report = ReturnType<typeof crossSellReport>;
 type Customer = Report["customers"][number];
@@ -123,20 +122,38 @@ function CustomerTable({ report, comparison, previous, priorYear }: { report: Re
   />;
 }
 
-export function CustomersTab({ userId, current, previous }: { userId?: string; current: ReportWindow; previous: ReportWindow }) {
-  const [branch, setBranch] = useState("all");
-  const [search, setSearch] = useState("");
-  const [state, setState] = useState("all");
+type CustomerPark = ReturnType<typeof crossSellPark>;
+type CustomerFilters = { branch: string; search: string; state: string };
+
+export function CustomerReportFilters({ park, filters, onChange }: {
+  park?: CustomerPark; filters: CustomerFilters; onChange: (value: CustomerFilters) => void;
+}) {
+  const branches = [...new Set(park?.map(row => row.branch))].sort((a, b) => a.localeCompare(b, "es"));
+  return <>
+    <FilterCustom label="Buscar cliente">
+      <Input type="search" aria-label="Buscar cliente" placeholder="Nombre del cliente" value={filters.search}
+        onChange={event => onChange({ ...filters, search: event.target.value })} />
+    </FilterCustom>
+    <FilterSelect label="Sucursal" value={filters.branch} onChange={branch => onChange({ ...filters, branch })}
+      placeholder="Sucursal" options={[{ value: "all", label: "Todas las sucursales" }, ...branches.map(label => ({ label, value: label }))]} />
+    <FilterSelect label="Estado" value={filters.state} onChange={state => onChange({ ...filters, state })}
+      placeholder="Estado" options={[
+        { value: "all", label: "Todos los estados" }, { value: "high", label: "Prioridad alta" },
+        ...Object.entries(stateLabel).map(([value, label]) => ({ value, label })),
+      ]} />
+  </>;
+}
+
+export function CustomersTab({ userId, current, previous, park, parkError, retryPark, filters: { branch, search, state } }: {
+  userId?: string; current: ReportWindow; previous: ReportWindow; park?: CustomerPark;
+  parkError: boolean; retryPark: () => void; filters: CustomerFilters;
+}) {
   const currentQuery = useQuery({ queryKey: ["oportunidades-repuestos-servicio", userId, current.from, current.to],
     queryFn: ({ signal }) => loadUnifiedCoverage(current.from, current.to, signal), enabled: !!userId, staleTime: 60_000 });
   const priorQuery = useQuery({ queryKey: ["oportunidades-repuestos-servicio", userId, previous.from, previous.to],
     queryFn: ({ signal }) => loadUnifiedCoverage(previous.from, previous.to, signal), enabled: !!userId, staleTime: 60_000 });
-  const parkQuery = useQuery({ queryKey: ["oportunidades-parque-chasis", userId],
-    queryFn: ({ signal }) => loadOpportunityPark(signal), enabled: !!userId, staleTime: 60_000 });
-  const park = useMemo(() => crossSellPark(parkQuery.data ?? []), [parkQuery.data]);
-  const branches = useMemo(() => [...new Set(park.map(row => row.branch))].sort((a, b) => a.localeCompare(b, "es")), [park]);
   const reports = useMemo(() => {
-    if (!parkQuery.data || !currentQuery.data) return;
+    if (!park || !currentQuery.data) return;
     const needle = search.trim().toLocaleUpperCase("es");
     const scoped = park.filter(row => (branch === "all" || row.branch === branch) && row.name.toLocaleUpperCase("es").includes(needle));
     const activity = crossSellReport(currentQuery.data, scoped);
@@ -150,26 +167,16 @@ export function CustomersTab({ userId, current, previous }: { userId?: string; c
     const comparable = selected.filter(row => currentOwners.has(row.id) && priorOwners.has(row.id));
     return { current, comparison: crossSellReport(currentQuery.data, comparable),
       previous: crossSellReport(priorQuery.data, comparable) };
-  }, [park, parkQuery.data, currentQuery.data, priorQuery.data, branch, search, state]);
-  const error = currentQuery.isError || parkQuery.isError;
+  }, [park, currentQuery.data, priorQuery.data, branch, search, state]);
+  const error = currentQuery.isError || parkError;
   return <Panel>
     <SectionHeader title="Venta cruzada por cliente" />
-    <CompactToolbar className="mb-3 mt-1 [&_[data-filter-field]>span:first-child]:hidden">
-      <Input type="search" aria-label="Buscar cliente" placeholder="Buscar cliente" value={search}
-        onChange={event => setSearch(event.target.value)} className="h-11 w-full sm:h-8 sm:w-60" />
-      <FilterSelect value={branch} onChange={setBranch} placeholder="Sucursal" width="w-52"
-        options={[{ value: "all", label: "Todas las sucursales" }, ...branches.map(label => ({ label, value: label }))]} />
-      <FilterSelect value={state} onChange={setState} placeholder="Venta cruzada" width="w-48" options={[
-        { value: "all", label: "Todos los estados" }, { value: "high", label: "Prioridad alta" },
-        ...Object.entries(stateLabel).map(([value, label]) => ({ value, label })),
-      ]} />
-    </CompactToolbar>
     {reports ? reports.current.customers.length ? <CustomerTable report={reports.current} comparison={reports.comparison}
       previous={reports.previous} priorYear={previous.from.slice(0, 4)} />
       : <p className="py-6 text-center text-sm text-muted-foreground">Sin clientes para este filtro.</p>
       : <div className="space-y-2 py-6 text-center text-sm">
         <p role={error ? "alert" : "status"}>{error ? "No se pudieron cargar los datos de clientes." : "Cargando clientes…"}</p>
-        {error && <Button size="sm" variant="outline" onClick={() => { void currentQuery.refetch(); void parkQuery.refetch(); }}>Reintentar</Button>}
+        {error && <Button size="sm" variant="outline" onClick={() => { void currentQuery.refetch(); retryPark(); }}>Reintentar</Button>}
       </div>}
   </Panel>;
 }
