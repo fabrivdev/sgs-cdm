@@ -65,6 +65,23 @@ it("counts active chassis by equipment type independently of parts purchases or 
   ]);
 });
 
+it("shows platforms, soil implements and configured equipment as distinct types", () => {
+  const equipment = [
+    { id: "1", cliente_id: "A", serie: "A43001", subgrupo: "PLATAFORMAS/CABEZALES" },
+    { id: "2", cliente_id: "A", serie: "A43002", subgrupo: "SUELO" },
+    { id: "3", cliente_id: "B", serie: "A43003", subgrupo: "OTRO", subgrupo_personalizado: "CARRO TOLVA" },
+    { id: "4", cliente_id: "B", serie: "A43004", subgrupo: "OTRO" },
+    { id: "5", cliente_id: "B", serie: "A43005", subgrupo: "TRACTORES" },
+    { id: "6", cliente_id: "B", serie: "A-43005", subgrupo: "SEMBRADORAS" },
+  ];
+  expect(parkEquipmentCoverage(current, equipment, new Set(["A43001"]))).toEqual([
+    { label: "Sin tipo confirmado", machines: 2, open: 2 },
+    { label: "Carro tolva", machines: 1, open: 1 },
+    { label: "Implementos de suelo", machines: 1, open: 1 },
+    { label: "Plataformas y cabezales", machines: 1, open: 0 },
+  ]);
+});
+
 it("resolves completed work evidence to its order without counting the same order twice", () => {
   expect(coverageOrderNumbers([
     ["A", "2026-01-14", "01-00004:jornada1", "jornada"],

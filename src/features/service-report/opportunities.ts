@@ -1,21 +1,31 @@
 import { supabase } from "@/integrations/supabase/client";
-import { canonicalMachineSubgroup } from "@/lib/machineModels";
+import { canonicalMachineSubgroup, machineSubgroupLabel } from "@/lib/machineModels";
 import type { UnifiedCoverage } from "@/lib/unifiedCoverage";
 import { reportChassisKey } from "./model";
 
-type ParkRow = { id: string; cliente_id: string | null; serie: string; subgrupo?: string | null; clientes?: { sucursal: string | null } | null };
+type ParkRow = { id: string; cliente_id: string | null; serie: string; subgrupo?: string | null;
+  subgrupo_personalizado?: string | null; clientes?: { sucursal: string | null } | null };
+const unconfirmedType = "Sin tipo confirmado";
 const equipmentLabels = {
   TRACTORES: "Tractores", COSECHADORAS: "Cosechadoras", SEMBRADORAS: "Sembradoras",
-  PULVERIZADORAS: "Pulverizadoras", PICADORAS: "Picadoras", OTRO: "Otros equipos",
+  PULVERIZADORAS: "Pulverizadoras", PICADORAS: "Picadoras",
+  "PLATAFORMAS/CABEZALES": "Plataformas y cabezales", SUELO: "Implementos de suelo",
 } as const;
-type EquipmentType = keyof typeof equipmentLabels;
+
+function opportunityEquipmentLabel(row: ParkRow) {
+  const label = machineSubgroupLabel(row.subgrupo, row.subgrupo_personalizado);
+  const type = canonicalMachineSubgroup(label);
+  if (type !== "OTRO") return equipmentLabels[type];
+  if (label === "OTRO") return unconfirmedType;
+  return label.charAt(0) + label.slice(1).toLocaleLowerCase("es");
+}
 
 export async function loadOpportunityPark(signal: AbortSignal) {
   const rows: ParkRow[] = [];
   let cursor: string | undefined;
   const size = 1000;
   for (;;) {
-    const query = supabase.from("parque_maquinas").select("id,cliente_id,serie,subgrupo,clientes!parque_maquinas_cliente_id_fkey(sucursal)")
+    const query = supabase.from("parque_maquinas").select("id,cliente_id,serie,subgrupo,subgrupo_personalizado,clientes!parque_maquinas_cliente_id_fkey(sucursal)")
       .eq("activo", true).order("id").limit(size).abortSignal(signal);
     const { data, error } = await (cursor ? query.gt("id", cursor) : query);
     if (error) throw error;
@@ -26,16 +36,15 @@ export async function loadOpportunityPark(signal: AbortSignal) {
 }
 
 function opportunityMachines(park: ParkRow[]) {
-  const byChassis = new Map<string, { owner: string; type: EquipmentType } | null>();
+  const byChassis = new Map<string, { owner: string; type: string } | null>();
   for (const row of park) {
     const chassis = reportChassisKey(row.serie);
     if (!chassis) continue;
-    const subgroup = canonicalMachineSubgroup(row.subgrupo);
-    const type = subgroup === "SUELO" || subgroup === "PLATAFORMAS/CABEZALES" ? "OTRO" : subgroup;
+    const type = opportunityEquipmentLabel(row);
     const existing = byChassis.get(chassis);
     if (existing === undefined) byChassis.set(chassis, row.cliente_id ? { owner: row.cliente_id, type } : null);
     else if (existing && existing.owner !== row.cliente_id) byChassis.set(chassis, null);
-    else if (existing && existing.type !== type) existing.type = "OTRO";
+    else if (existing && existing.type !== type) existing.type = unconfirmedType;
   }
   return [...byChassis.entries()].flatMap(([chassis, machine]) => machine ? [{ chassis, ...machine }] : []);
 }
@@ -76,10 +85,10 @@ export async function loadServicedChassis(orderNumbers: string[], signal: AbortS
 export function parkEquipmentCoverage(coverage: UnifiedCoverage, equipment: ParkRow[], serviced: ReadonlySet<string>) {
   const owners = new Set(coverage.owners);
   const uncertain = new Set(coverage.uncertainOwners);
-  const byType = new Map<EquipmentType, { label: string; machines: number; open: number }>();
+  const byType = new Map<string, { label: string; machines: number; open: number }>();
   for (const { owner, type, chassis } of opportunityMachines(equipment)) {
     if (!owners.has(owner) || uncertain.has(owner)) continue;
-    const row = byType.get(type) ?? { label: equipmentLabels[type], machines: 0, open: 0 };
+    const row = byType.get(type) ?? { label: type, machines: 0, open: 0 };
     row.machines++;
     if (!serviced.has(chassis)) row.open++;
     byType.set(type, row);

@@ -58,17 +58,17 @@ export function ServiceContinuity({ report, priorYear, currentYear }: {
 export function EquipmentCoverage({ equipment }: { equipment: ReturnType<typeof parkEquipmentCoverage> }) {
   return <div className="min-w-0">
     <ul className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-sm bg-primary/55" />Máquinas atendidas</li>
-      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-sm bg-amber-500/80" />Máquinas sin servicio registrado</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-sm bg-primary" />Máquinas atendidas</li>
+      <li className="flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-sm bg-muted" />Máquinas sin servicio registrado</li>
     </ul>
     <dl aria-label="Máquinas atendidas sobre el parque activo por tipo de equipo">
       {equipment.map(({ label, machines, open }) => {
         const attended = machines - open;
         const share = attended / machines;
-        return <div key={label} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-t py-2.5 text-xs sm:grid-cols-[8rem_minmax(0,1fr)_7rem]">
-          <dt className="font-medium">{label}</dt>
-          <dd aria-hidden="true" className="col-span-2 row-start-2 h-2.5 overflow-hidden rounded-sm bg-amber-500/80 sm:col-span-1 sm:col-start-2 sm:row-start-1">
-            <div className="h-full bg-primary/55" style={{ width: `${share * 100}%` }} />
+        return <div key={label} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-t py-2.5 text-xs sm:grid-cols-[minmax(8rem,26%)_minmax(0,1fr)_7rem]">
+          <dt className="break-words font-medium">{label}</dt>
+          <dd aria-hidden="true" className="col-span-2 row-start-2 h-2.5 overflow-hidden rounded-sm bg-muted sm:col-span-1 sm:col-start-2 sm:row-start-1">
+            <div className="h-full bg-primary" style={{ width: `${share * 100}%` }} />
           </dd>
           <dd className="col-start-2 row-start-1 whitespace-nowrap text-right tabular-nums sm:col-start-3">
             <strong>{percent.format(share)}</strong> <span className="text-muted-foreground">· {number.format(attended)} de {number.format(machines)}</span>
