@@ -12,26 +12,33 @@ it("renders cross-sell in both directions and filters the customer follow-up lis
   const previous = { from: "2025-01-01", to: "2025-11-30" };
   const client = new QueryClient();
   client.setQueryData(["oportunidades-repuestos-servicio", userId, current.from, current.to], {
-    ...current, version: 1, policy: "all_park_closed_or_completed_v2", owners: ["A", "B", "C"],
-    parts: [["A", "2026-01-15", 100], ["C", "2026-01-01", 50]],
-    services: [["B", "2026-02-15", "OS-1", "cierre"], ["C", "2026-01-20", "OS-2", "cierre"]], uncertainOwners: [],
+    ...current, version: 1, policy: "all_park_closed_or_completed_v2", owners: ["A", "B", "C", "D", "E"],
+    parts: [["A", "2026-01-15", 100], ["C", "2026-01-01", 50], ["D", "2026-09-03", 50]],
+    services: [["B", "2026-02-15", "OS-1", "cierre"], ["C", "2026-01-20", "OS-2", "cierre"]], uncertainOwners: ["E"],
   } satisfies UnifiedCoverage);
   client.setQueryData(["oportunidades-repuestos-servicio", userId, previous.from, previous.to], {
     ...previous, version: 1, policy: "all_park_closed_or_completed_v2", owners: ["A", "B", "C"],
     parts: [["A", "2025-01-30", 100]], services: [], uncertainOwners: [],
   } satisfies UnifiedCoverage);
-  client.setQueryData(["oportunidades-parque-chasis", userId], ["A", "B", "C"].map((id, n) => ({
+  client.setQueryData(["oportunidades-parque-chasis", userId], ["A", "B", "C", "D", "E"].map((id, n) => ({
     id, serie: "A4300" + n, cliente_id: id, clientes: { sucursal: "Santa Rita", nombre: "Cliente " + id },
   })));
   render(<QueryClientProvider client={client}><CustomersTab userId={userId} current={current} previous={previous} /></QueryClientProvider>);
-  expect(screen.getByText("Desde servicio")).toBeVisible();
-  expect(screen.getByText("Desde repuestos")).toBeVisible();
+  expect(screen.getByText("Servicio → Repuestos")).toBeVisible();
+  expect(screen.getByText("Repuestos → Servicio")).toBeVisible();
   expect(screen.queryByRole("region", { name: "Indicadores" })).toBeNull();
   const table = screen.getByRole("table");
-  expect(within(table).getByText("Cliente A")).toBeVisible();
+  const customerA = within(table).getByText("Cliente A").closest("tr")!;
+  expect(within(customerA).getByText("Prioridad alta")).toHaveClass("text-destructive");
+  expect(within(customerA).getAllByRole("cell").map(cell => cell.textContent)).toEqual([
+    "Cliente A", "Prioridad alta", "Ofrecer servicio", "319", "Santa Rita", "1", "1", "15/01/2026", "0", "—",
+  ]);
   expect(within(table).getByText("Cliente B")).toBeVisible();
-  expect(within(table).getByText("Cliente C")).toBeVisible();
-  expect(within(table).getByText("Cruce en 19 d")).toBeVisible();
+  const customerC = within(table).getByText("Cliente C").closest("tr")!;
+  expect(within(customerC).getByText("Ambos rubros")).toHaveClass("text-emerald-700");
+  expect(within(customerC).getByTitle("Cruce en 19 días")).toHaveTextContent("19");
+  expect(within(table).getByText("Pendiente", { exact: true })).toHaveClass("text-amber-700");
+  expect(within(table).getByText("Sin verificar", { exact: true })).toHaveClass("text-muted-foreground");
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "cliente b" } });
   expect(within(table).queryByText("Cliente A")).toBeNull();
   expect(within(table).getByText("Cliente B")).toBeVisible();

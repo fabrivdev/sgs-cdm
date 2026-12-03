@@ -26,12 +26,12 @@ const visibility = {
 const axis = (align?: SalesColumn<unknown>["align"]) => align === "center" ? "text-center" : align === "right" ? "text-right" : "text-left";
 
 /** Presentation only: callers supply their complete, filtered, ordered rows. */
-export function CompactListTable<T>({ rows, columns, mobileColumns, id, label, sort, onSort, heading, status, onSelect, rowClassName, actions, className }: {
+export function CompactListTable<T>({ rows, columns, mobileColumns, id, label, sort, onSort, heading, status, onSelect, rowClassName, actions, className, footer }: {
   rows: readonly T[]; columns: readonly CompactListColumn<T>[]; id: (row: T) => string; label: string;
   mobileColumns?: readonly CompactListColumn<T>[];
   sort?: SalesSort; onSort?: (key: string) => void; heading?: (key: string) => ReactNode;
   status?: ReactNode; onSelect?: (row: T) => void; rowClassName?: (row: T) => string;
-  actions?: { width: string; render: (row: T) => ReactNode }; className?: string;
+  actions?: { width: string; render: (row: T) => ReactNode }; className?: string; footer?: ReactNode;
 }) {
   const phone = useIsMobile(640);
   const displayedColumns = phone && mobileColumns ? mobileColumns : columns;
@@ -63,6 +63,7 @@ export function CompactListTable<T>({ rows, columns, mobileColumns, id, label, s
         <div className="min-w-0 truncate max-sm:whitespace-normal">{column.render ? column.render(row) : String(column.value(row) ?? "—")}</div>
       </TableCell>)}{actions && <TableCell className="overflow-hidden whitespace-nowrap px-0 py-2"><div className="flex items-center justify-center gap-1">{actions.render(row)}</div></TableCell>}
     </TableRow>)}</TableBody>
+    {footer}
   </Table>;
 }
 
