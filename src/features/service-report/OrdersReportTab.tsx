@@ -360,7 +360,7 @@ export function OrdersReportTab({ query, year, month, cutoffDay, branch, brand }
       <KpiItem label="Mediana de cierre" value={dayCount(data.median)} icon={<Timer />}
         detail={data.dated ? "90 % en " + dayCount(data.p90) : undefined} />
     </KpiStrip>
-    <div className="grid min-w-0 gap-3 xl:auto-rows-[392px] xl:grid-cols-2">
+    <div className="grid min-w-0 gap-3 xl:auto-rows-[392px] xl:grid-cols-2" data-service-print-grid>
       <OrderVolume data={data} year={year} />
       <ClosureMatrix data={data} branch={branch} selected={selected} select={select} />
       <EquipmentReturns data={data} selected={selected} select={select} leadingType={leadingType} />

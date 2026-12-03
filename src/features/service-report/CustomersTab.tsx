@@ -10,6 +10,7 @@ import { loadUnifiedCoverage } from "@/lib/unifiedCoverage";
 import { cn } from "@/lib/utils";
 import { crossSellCustomers, type crossSellPark } from "./customerCrossSell";
 import type { ReportWindow } from "./model";
+import { reportPrintState } from "./serviceReportPrint";
 
 type Customer = ReturnType<typeof crossSellCustomers>[number];
 const date = (iso: string) => iso.split("-").reverse().join("/");
@@ -84,6 +85,14 @@ function CustomerTable({ customers }: { customers: Customer[] }) {
 type CustomerPark = ReturnType<typeof crossSellPark>;
 type CustomerFilters = { branch: string; search: string; state: string };
 
+export function customerPrintFilters({ branch, search, state }: CustomerFilters) {
+  return [
+    branch === "all" ? "" : branch,
+    search.trim() ? "Búsqueda · " + search.trim() : "",
+    state === "high" ? "Prioridad alta" : stateLabel[state as keyof typeof stateLabel],
+  ].filter(Boolean).join(" · ");
+}
+
 export function CustomerReportFilters({ park, filters, onChange }: {
   park?: CustomerPark; filters: CustomerFilters; onChange: (value: CustomerFilters) => void;
 }) {
@@ -114,6 +123,7 @@ export function CustomersTab({ userId, current, park, parkError, retryPark, filt
   }, [park, currentQuery.data, branch, search, state]);
   const error = currentQuery.isError || parkError;
   return <Panel>
+    <span hidden data-service-print-state={reportPrintState([currentQuery, { data: park, isError: parkError }])} />
     <SectionHeader title="Venta cruzada por cliente" />
     {customers ? customers.length ? <CustomerTable customers={customers} />
       : <p className="py-6 text-center text-sm text-muted-foreground">Sin clientes para este filtro.</p>

@@ -1,4 +1,5 @@
 const scrollableData = ".market-scroll, .ms-table-scroll, .ms-driver-scroll";
+const serviceTables = "div:has(> table)";
 
 function screenLengths(declarations: string) {
   const width = window.innerWidth;
@@ -40,8 +41,8 @@ function screenRules(rules: CSSRuleList): string {
   }).join("\n");
 }
 
-function keepDashboardRows(root: HTMLElement) {
-  for (const grid of root.querySelectorAll<HTMLElement>(".market-panels, .ms-grid")) {
+function keepDashboardRows(root: HTMLElement, gridSelector: string) {
+  for (const grid of root.querySelectorAll<HTMLElement>(gridSelector)) {
     const cards = Array.from(grid.children, (card) => ({
       card: card as HTMLElement,
       bounds: card.getBoundingClientRect(),
@@ -68,13 +69,13 @@ function keepDashboardRows(root: HTMLElement) {
   }
 }
 
-function copyTab(section: HTMLElement) {
+function copyTab(section: HTMLElement, tableSelector: string) {
   const width = Math.ceil(section.getBoundingClientRect().width);
   if (!width) throw new Error("La pestaña no está visible.");
   const clone = section.cloneNode(true) as HTMLElement;
   clone.style.width = width + "px";
-  const original = Array.from(section.querySelectorAll<HTMLElement>(scrollableData));
-  clone.querySelectorAll<HTMLElement>(scrollableData).forEach((element, index) => {
+  const original = Array.from(section.querySelectorAll<HTMLElement>(tableSelector));
+  clone.querySelectorAll<HTMLElement>(tableSelector).forEach((element, index) => {
     const table = original[index].querySelector("table");
     const copy = element.querySelector("table");
     if (table && copy) copy.style.width = table.getBoundingClientRect().width + "px";
@@ -85,8 +86,18 @@ function copyTab(section: HTMLElement) {
   return clone;
 }
 
-export async function printMarketTabs(sections: HTMLElement[], title: string) {
-  const clones = sections.map(copyTab);
+export async function printMarketTabs(sections: HTMLElement[], title: string, profile: "market" | "service-report" = "market") {
+  const service = profile === "service-report";
+  const tableSelector = service ? serviceTables : scrollableData;
+  const clones = sections.map(section => copyTab(section, tableSelector));
+  if (service) {
+    for (const clone of clones) {
+      for (const cell of clone.querySelectorAll("thead th")) {
+        const sortButton = cell.querySelector("button");
+        if (sortButton) cell.textContent = sortButton.textContent?.trim() ?? "";
+      }
+    }
+  }
   const frame = document.createElement("iframe");
   frame.tabIndex = -1;
   frame.setAttribute("aria-hidden", "true");
@@ -115,7 +126,7 @@ export async function printMarketTabs(sections: HTMLElement[], title: string) {
       body { display: block; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
       .market-print-row { display: flex; align-items: stretch; }
       *, *::before, *::after { animation: none !important; transition: none !important; }
-      ${scrollableData} { max-height: none !important; overflow: visible !important; }
+      ${tableSelector} { max-height: none !important; overflow: visible !important; }
       .market-tractors .market-scroll thead th,
       .market-tractors .ms-table-scroll :is(th, td),
       .market-tractors .ms-driver-footer { position: static; }
@@ -133,6 +144,16 @@ export async function printMarketTabs(sections: HTMLElement[], title: string) {
         z-index: -1;
       }
     `;
+    if (service) styles.textContent += `
+      html, body { background: hsl(var(--card)); }
+      [data-service-print-tab] { padding: 0 16px; }
+      [data-service-print-heading] { display: block !important; margin: 0 0 12px; }
+      [data-service-print-heading] h1 { font-size: 18px; font-weight: 600; }
+      [data-service-print-heading] p { font-size: 12px; color: hsl(var(--muted-foreground)); }
+      [data-service-print-tab] thead { position: static !important; display: table-header-group; }
+      [data-service-print-tab] thead th { position: static !important; }
+      [data-service-print-tab] [data-service-print-grid] > section { overflow: visible; }
+    `;
     printDocument.head.append(styles);
     printDocument.body.getBoundingClientRect();
     await Promise.race([
@@ -141,7 +162,7 @@ export async function printMarketTabs(sections: HTMLElement[], title: string) {
     ]);
     // Normal-flow rows avoid the large breaks Chromium can place inside a chart grid.
     const sizes = clones.map((clone) => {
-      keepDashboardRows(clone);
+      keepDashboardRows(clone, service ? "[data-service-print-grid]" : ".market-panels, .ms-grid");
       const bounds = clone.getBoundingClientRect();
       return {
         width: Math.max(Math.ceil(bounds.width), clone.scrollWidth),
@@ -149,21 +170,21 @@ export async function printMarketTabs(sections: HTMLElement[], title: string) {
       };
     });
     const combined = sizes.length > 1;
-    const pageWidth = Math.max(...sizes.map(({ width }) => width));
+    const pageWidth = Math.max(...sizes.map(({ width }) => width)) + (service ? 16 : 0);
     // The native print preview uses a single paper size for the document.
-    const pageHeight = combined
+    const pageHeight = service ? 1123 : combined
       ? Math.min(2200, Math.max(1123, sizes[0].height))
       : sizes[0].height <= 4096 ? sizes[0].height : 1123;
     clones.forEach((clone, index) => {
       const fitsPage = sizes[index].height <= pageHeight;
-      const keepTogether = fitsPage && (index === 0 || sizes[index].height <= pageHeight / 3);
+      const keepTogether = !service && fitsPage && (index === 0 || sizes[index].height <= pageHeight / 3);
       const sheet = printDocument.createElement("div");
       sheet.className = keepTogether ? "market-print-sheet market-print-fit" : "market-print-sheet";
       clone.replaceWith(sheet);
       sheet.append(clone);
     });
     const paper = printDocument.createElement("style");
-    paper.textContent = `@page { size: ${pageWidth}px ${pageHeight}px; margin: 0; }
+    paper.textContent = `@page { size: ${pageWidth}px ${pageHeight}px; margin: ${service ? "16px 0" : "0"}; }
       @media print {
         .market-print-sheet { display: flow-root; }
         .market-print-sheet + .market-print-sheet { padding-top: 12px; }
@@ -175,6 +196,7 @@ export async function printMarketTabs(sections: HTMLElement[], title: string) {
           break-after: avoid;
         }
         .market-print-sheet h2 { break-after: avoid; }
+        [data-service-print-heading] { break-inside: avoid; break-after: avoid; }
         tr, .ms-driver, .market-print-row { break-inside: avoid; }
       }
     `;

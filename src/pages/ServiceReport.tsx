@@ -4,7 +4,8 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { CircleHelp } from "lucide-react";
 import { PageShell, PageHeader, Panel, SectionHeader, KpiItem, KpiStrip } from "@/components/layout/AppPrimitives";
 import { FiltersBar, FilterSelect } from "@/components/filters/FiltersBar";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SectionActionsMenu } from "@/components/exports/SectionActionsMenu";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,9 +14,10 @@ import { cn } from "@/lib/utils";
 import { loadReportBilling, loadReportOrders, MIN_YEAR, MONTHS, summarizeReport, TIME_LABELS, TIME_TYPES, yearWindow } from "@/features/service-report/model";
 import { OrdersReportFilters, OrdersReportTab, useOrdersReportQuery } from "@/features/service-report/OrdersReportTab";
 import { OpportunitiesTab } from "@/features/service-report/OpportunitiesTab";
-import { CustomerReportFilters, CustomersTab } from "@/features/service-report/CustomersTab";
+import { customerPrintFilters, CustomerReportFilters, CustomersTab } from "@/features/service-report/CustomersTab";
 import { crossSellPark } from "@/features/service-report/customerCrossSell";
 import { loadOpportunityPark } from "@/features/service-report/opportunities";
+import { reportPrintState, reportTabTitles, ServiceReportTab, useServiceReportPrint, type ReportTabId } from "@/features/service-report/serviceReportPrint";
 
 const emptyCustomerFilters = { branch: "all", search: "", state: "all" };
 
@@ -216,31 +218,35 @@ export default function ServiceReport() {
   const canCover = hasSectionAccess("parque.maquinas");
   const canSeeParts = hasSectionAccess("repuestos.ventas");
   const canSeeParkOpportunities = canCover && canSeeParts && hasSectionAccess("parque.clientes");
-  const [view, setView] = useState(canBill ? "servicios" : "posventa");
+  const [view, setView] = useState<ReportTabId>(canBill ? "servicios" : "posventa");
   const [branch, setBranch] = useState("all");
   const [brand, setBrand] = useState("all");
   const [customerFilters, setCustomerFilters] = useState(emptyCustomerFilters);
   const activeView = (!canBill && view === "servicios") || (!canSeeParkOpportunities && view === "clientes") ? "posventa" : view;
+  const cutoffDay = year === now.year && month === now.month ? now.day : undefined;
+  const dates = yearWindow(year, month, cutoffDay);
+  const availableTabs = (Object.keys(reportTabTitles) as ReportTabId[]).filter(tab =>
+    (tab !== "servicios" || canBill) && ((tab !== "clientes" && tab !== "oportunidades") || canSeeParkOpportunities));
+  const printing = useServiceReportPrint(activeView, availableTabs, JSON.stringify([user?.id, availableTabs, activeView, dates.to, branch, brand, customerFilters]));
+  const loads = (tab: ReportTabId) => activeView === tab || Boolean(printing.plan?.tabs.includes(tab));
   const customerView = activeView === "clientes";
   const customersPark = useQuery({ queryKey: ["oportunidades-parque-chasis", user?.id],
     queryFn: ({ signal }) => loadOpportunityPark(signal), select: crossSellPark,
-    enabled: Boolean(user?.id) && customerView, staleTime: 60_000 });
+    enabled: Boolean(user?.id) && loads("clientes"), staleTime: 60_000 });
   const activeCustomerFilters = Number(!!customerFilters.search.trim())
     + Number(customerFilters.branch !== "all") + Number(customerFilters.state !== "all");
-  const cutoffDay = year === now.year && month === now.month ? now.day : undefined;
-  const dates = yearWindow(year, month, cutoffDay);
   const cutoff = "Ene–" + MONTHS[month - 1] + (cutoffDay && dates.to !== yearWindow(year, month).to ? " · al " + cutoffDay : "");
-  const operationalOrders = useOrdersReportQuery(user?.id, dates.to, activeView === "ordenes");
+  const operationalOrders = useOrdersReportQuery(user?.id, dates.to, loads("ordenes"));
   const orders = useQuery({
     queryKey: ["servicios-informe-os", user?.id, dates.to],
     queryFn: ({ signal }) => loadReportOrders(yearWindow(Math.max(MIN_YEAR, year - 2)).from, dates.to, signal),
-    enabled: activeView === "servicios" || activeView === "posventa",
+    enabled: loads("servicios") || loads("posventa"),
     staleTime: 60_000,
   });
   const billing = useQuery({
     queryKey: ["servicios-informe-ventas", user?.id, dates.to],
     queryFn: ({ signal }) => loadReportBilling(year, month, signal, cutoffDay),
-    enabled: canBill && view === "servicios",
+    enabled: canBill && loads("servicios"),
     staleTime: 60_000,
   });
   const technicians = useQuery({
@@ -250,7 +256,7 @@ export default function ServiceReport() {
       if (error) throw error;
       return new Set(data.map(row => row.id)).size;
     },
-    enabled: view === "servicios",
+    enabled: canBill && loads("servicios"),
     staleTime: 60_000,
   });
   const coverage = useQuery({
@@ -261,7 +267,7 @@ export default function ServiceReport() {
       return { service: project(["services"]), parts: canSeeParts ? project(["parts"]) : null,
         both: canSeeParts ? project(["services", "parts"]) : null, owners: source.owners.length };
     },
-    enabled: canCover && view === "posventa",
+    enabled: canCover && loads("posventa"),
     staleTime: 60_000,
   });
   const summary = useMemo(() => summarizeReport(orders.data ?? [], canBill ? billing.data : undefined, year, month, cutoffDay),
@@ -274,8 +280,9 @@ export default function ServiceReport() {
   const totalChange = change(current.total, previous.total);
   const machineChange = change(current.machines, previous.machines);
   const customerChange = change(current.customers, previous.customers);
-  return <Tabs value={activeView} onValueChange={setView} className="min-w-0">
-    <PageShell>
+  const printTab = { active: activeView, plan: printing.plan, period: year + " · " + cutoff };
+  return <Tabs value={activeView} onValueChange={tab => setView(tab as ReportTabId)} className="min-w-0">
+    <PageShell rootRef={printing.rootRef}>
       <PageHeader title="Informe" tabs={<TabsList aria-label="Vistas del informe de servicios"
         className={canSeeParkOpportunities ? "max-[420px]:grid max-[420px]:grid-cols-3" : undefined}>
         {canBill && <TabsTrigger value="servicios">Servicios</TabsTrigger>}
@@ -285,6 +292,7 @@ export default function ServiceReport() {
         {canSeeParkOpportunities && <TabsTrigger value="clientes">Clientes</TabsTrigger>}
       </TabsList>} />
       <FiltersBar key={customerView ? "clientes" : "informe"} mobileContext={year + " · " + cutoff}
+        secondaryActions={user?.id && availableTabs.includes(activeView) && <SectionActionsMenu options={printing.actions} />}
         search={customerView ? { value: customerFilters.search, placeholder: "Buscar cliente",
           ariaLabel: "Buscar cliente", onChange: search => setCustomerFilters(filters => ({ ...filters, search })) } : undefined}
         activeCount={customerView ? activeCustomerFilters : activeView === "ordenes" ? Number(branch !== "all") + Number(brand !== "all") : 0}
@@ -297,18 +305,19 @@ export default function ServiceReport() {
           setBranch={setBranch} setBrand={setBrand} />}
         {customerView && <CustomerReportFilters park={customersPark.data} filters={customerFilters} onChange={setCustomerFilters} />}
       </FiltersBar>
-      <TabsContent value="ordenes" className="mt-0 space-y-3">
+      <ServiceReportTab id="ordenes" {...printTab} state={reportPrintState([operationalOrders])}
+        filters={[branch !== "all" ? branch : "", brand !== "all" ? brand : ""].filter(Boolean).join(" · ")}>
         <OrdersReportTab key={[dates.to, branch, brand].join("|")} query={operationalOrders}
           year={year} month={month} cutoffDay={cutoffDay} branch={branch} brand={brand} />
-      </TabsContent>
-      <TabsContent value="oportunidades" className="mt-0 space-y-3">
+      </ServiceReportTab>
+      <ServiceReportTab id="oportunidades" {...printTab}>
         <OpportunitiesTab userId={user?.id} current={dates} previous={yearWindow(year - 1, month, cutoffDay)} canSeeParts={canSeeParkOpportunities} />
-      </TabsContent>
-      {canSeeParkOpportunities && <TabsContent value="clientes" className="mt-0 space-y-3">
+      </ServiceReportTab>
+      {canSeeParkOpportunities && <ServiceReportTab id="clientes" {...printTab} filters={customerPrintFilters(customerFilters)}>
         <CustomersTab userId={user?.id} current={dates}
           park={customersPark.data} parkError={customersPark.isError} retryPark={() => void customersPark.refetch()} filters={customerFilters} />
-      </TabsContent>}
-      {canBill && <TabsContent value="servicios" className="mt-0 space-y-3">
+      </ServiceReportTab>}
+      {canBill && <ServiceReportTab id="servicios" {...printTab} state={reportPrintState([orders, billing, technicians])}>
         {!orders.data || !billing.data ? <QueryState error={orders.isError || billing.isError} retry={() => { void orders.refetch(); void billing.refetch(); }} /> : <>
           <KpiStrip>
             <KpiItem label={"Total MO + KM · " + previous.year} value={dollar(previous.total)} />
@@ -317,20 +326,20 @@ export default function ServiceReport() {
             <KpiItem label="Técnicos activos hoy" value={technicians.data ?? (technicians.isPending ? "…" : "—")}
               detail={technicians.isError ? <button className="underline" onClick={() => void technicians.refetch()}>Reintentar</button> : undefined} />
           </KpiStrip>
-          <div className={panelGrid}>
+          <div className={panelGrid} data-service-print-grid>
             <Chart title="MO + KM por mes" money current={year} previous={year - 1} rows={current.monthly.map((row, i) => ({
               name: row.name, current: row.invoiced, currentInternal: row.internal,
               previous: previous.monthly[i].invoiced, previousInternal: previous.monthly[i].internal,
             }))} />
             <ComparisonTable summary={summary} />
           </div>
-          <div className="grid min-w-0 gap-3 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div className="grid min-w-0 gap-3 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" data-service-print-grid>
             <HoursTable summary={summary} />
             <AnnualEvolution summary={summary} cutoff={cutoff} />
           </div>
         </>}
-      </TabsContent>}
-      <TabsContent value="posventa" className="mt-0 space-y-3">
+      </ServiceReportTab>}
+      <ServiceReportTab id="posventa" {...printTab} state={reportPrintState(canCover ? [orders, coverage] : [orders])}>
         {!orders.data ? <QueryState error={orders.isError} retry={() => void orders.refetch()} /> : <>
           <KpiStrip>
             <KpiItem label="Máquinas atendidas" value={current.machines} detail={deltaText(machineChange) + " interanual"} tone={tone(machineChange)} />
@@ -339,7 +348,7 @@ export default function ServiceReport() {
               detail={current.newCustomers !== null ? "Sin OS registrada en " + previous.year : "Sin base de comparación"} icon={<CircleHelp aria-hidden />} />
             {canCover && <KpiItem label="Cobertura de servicio" value={coverage.isPending ? "…" : percent(coverage.data?.service)} />}
           </KpiStrip>
-          <div className={panelGrid}>
+          <div className={panelGrid} data-service-print-grid>
             <Chart title="Máquinas atendidas · acumulado" rows={progressRows("machines")} current={year} previous={previous.hasOrders ? year - 1 : undefined} />
             <Chart title="Clientes atendidos · acumulado" rows={progressRows("customers")} current={year} previous={previous.hasOrders ? year - 1 : undefined} />
             <Chart title="Clientes nuevos en servicio" singleLabel={String(year)}
@@ -348,7 +357,7 @@ export default function ServiceReport() {
               retry={() => void coverage.refetch()} canSeeParts={canSeeParts} />}
           </div>
         </>}
-      </TabsContent>
+      </ServiceReportTab>
     </PageShell>
   </Tabs>;
 }

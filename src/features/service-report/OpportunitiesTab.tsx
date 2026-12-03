@@ -5,6 +5,7 @@ import { loadUnifiedCoverage } from "@/lib/unifiedCoverage";
 import { BranchOpportunities, EquipmentCoverage, OpportunityTrend, ServiceContinuity } from "./OpportunityCharts";
 import { coverageOrderNumbers, customerTransitions, loadOpportunityHistory, loadOpportunityPark, loadServicedChassis, opportunityParkSize, parkEquipmentCoverage, partsOpportunities } from "./opportunities";
 import type { ReportWindow } from "./model";
+import { reportPrintState } from "./serviceReportPrint";
 
 const whole = new Intl.NumberFormat("es-PY");
 
@@ -41,6 +42,7 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
   const currentYear = current.from.slice(0, 4);
   if (!canSeeParts) return <p className="py-12 text-center text-sm text-muted-foreground">Oportunidades requiere acceso a Parque y Ventas de Repuestos.</p>;
   return <>
+    <span hidden data-service-print-state={reportPrintState([currentData, previousData, serviced, history, park])} />
     <KpiStrip className="auto-rows-[5.25rem]">
       <KpiItem label="Primer servicio registrado" value={transitions?.gains?.first ?? "—"} />
       <KpiItem label="Recuperados de años anteriores" value={transitions?.gains?.recovered ?? "—"} />
@@ -48,7 +50,7 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
       <KpiItem label="Compraron repuestos sin servicio" value={opportunities?.clients ?? "—"}
         detail={opportunities?.clients ? `${whole.format(opportunities.repeat)} compraron en varios meses` : undefined} />
     </KpiStrip>
-    <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+    <div className="grid min-w-0 gap-3 lg:grid-cols-2" data-service-print-grid>
       <ChartPanel title="Continuidad del servicio"
         empty={previousData.isError || currentData.isError || park.isError ? "No se pudo comprobar la cobertura de ambos períodos." : transitions ? "Sin clientes comparables al corte." : "Cargando cobertura…"}>
         {!!transitions?.clients && <ServiceContinuity report={transitions} priorYear={priorYear} currentYear={currentYear} />}
