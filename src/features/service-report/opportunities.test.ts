@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { UnifiedCoverage } from "@/lib/unifiedCoverage";
-import { customerTransitions, opportunityParkSize, partsOpportunities } from "./opportunities";
+import { coverageOrderNumbers, customerTransitions, opportunityParkSize, parkEquipmentCoverage, partsOpportunities } from "./opportunities";
 
 const current: UnifiedCoverage = { version: 1, policy: "all_park_closed_or_completed_v2", from: "2026-01-01", to: "2026-06-30",
   owners: ["A", "B", "C", "D", "E"], parts: [["A", "2026-01-15", 300], ["A", "2026-02-15", 100],
@@ -32,7 +32,7 @@ it("separates first-time, recovered and late previous-year customers at a partia
   });
 });
 
-it("counts each buyer once per equipment type and keeps the monthly and branch totals", () => {
+it("counts active chassis by equipment type independently of parts purchases or client activity", () => {
   const row = (id: string, owner: string, serie: string, subgrupo = "TRACTORES") => ({ id, serie, subgrupo, cliente_id: owner, clientes: {
     sucursal: owner === "E" ? "Misiones" : owner === "F" ? "Loma Plata" : "Santa Rita",
   } });
@@ -43,16 +43,18 @@ it("counts each buyer once per equipment type and keeps the monthly and branch t
     row("11", "A", "A43009")];
   const park = opportunityParkSize(equipment);
   expect(park.get("A")).toBe(3);
-  const result = partsOpportunities({
+  const coverage: UnifiedCoverage = {
     ...current,
     owners: [...current.owners, "F", "G"],
     parts: [...current.parts, ["G", "2026-01-01", 200]],
     services: [["B", "2026-02-10", "OS1", "cierre"]],
-  }, park, equipment);
+  };
+  const result = partsOpportunities(coverage, park, equipment);
   expect(result).toMatchObject({ clients: 2, repeat: 1 });
-  expect(result.equipment).toEqual([
-    { label: "Sembradoras", buyers: 2, open: 2 },
-    { label: "Tractores", buyers: 2, open: 1 },
+  expect(parkEquipmentCoverage(coverage, equipment, new Set(["A43002", "A43007", "A43003"]))).toEqual([
+    { label: "Tractores", machines: 4, open: 3 },
+    { label: "Sembradoras", machines: 2, open: 1 },
+    { label: "Pulverizadoras", machines: 1, open: 1 },
   ]);
   expect(result.trend.map(row => row.clients)).toEqual([4, 3, 3, 3, 3, 2]);
   expect(result.trend.map(row => row.buyers)).toEqual([4, 4, 4, 4, 4, 3]);
@@ -61,4 +63,12 @@ it("counts each buyer once per equipment type and keeps the monthly and branch t
     { label: "Santa Rita", parkClients: 4, buyers: 2, open: 1 },
     { label: "Loma Plata", parkClients: 1, buyers: 0, open: 0 },
   ]);
+});
+
+it("resolves completed work evidence to its order without counting the same order twice", () => {
+  expect(coverageOrderNumbers([
+    ["A", "2026-01-14", "01-00004:jornada1", "jornada"],
+    ["A", "2026-01-15", "01-00004:jornada2", "jornada"],
+    ["B", "2026-01-15", "02-00009", "cierre"],
+  ])).toEqual(["01-00004", "02-00009"]);
 });

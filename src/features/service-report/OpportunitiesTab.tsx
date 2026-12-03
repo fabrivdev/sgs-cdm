@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { KpiItem, KpiStrip, Panel, SectionHeader } from "@/components/layout/AppPrimitives";
 import { loadUnifiedCoverage } from "@/lib/unifiedCoverage";
 import { BranchOpportunities, EquipmentCoverage, OpportunityTrend, ServiceContinuity } from "./OpportunityCharts";
-import { customerTransitions, loadOpportunityHistory, loadOpportunityPark, opportunityParkSize, partsOpportunities } from "./opportunities";
+import { coverageOrderNumbers, customerTransitions, loadOpportunityHistory, loadOpportunityPark, loadServicedChassis, opportunityParkSize, parkEquipmentCoverage, partsOpportunities } from "./opportunities";
 import type { ReportWindow } from "./model";
 
 const whole = new Intl.NumberFormat("es-PY");
@@ -23,6 +23,10 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
     queryFn: ({ signal }) => loadUnifiedCoverage(current.from, current.to, signal), enabled: Boolean(userId) && canSeeParts, staleTime: 60_000 });
   const previousData = useQuery({ queryKey: ["oportunidades-repuestos-servicio", userId, previous.from, previous.to],
     queryFn: ({ signal }) => loadUnifiedCoverage(previous.from, previous.to, signal), enabled: Boolean(userId) && canSeeParts, staleTime: 60_000 });
+  const orderNumbers = useMemo(() => currentData.data && coverageOrderNumbers(currentData.data.services), [currentData.data]);
+  const serviced = useQuery({ queryKey: ["oportunidades-chasis-atendidos", userId, current.from, current.to, orderNumbers],
+    queryFn: ({ signal }) => loadServicedChassis(orderNumbers ?? [], signal),
+    enabled: Boolean(userId && orderNumbers) && canSeeParts, staleTime: 60_000 });
   const history = useQuery({ queryKey: ["oportunidades-historial-servicio", userId, current.from],
     queryFn: ({ signal }) => loadOpportunityHistory(current.from, signal), enabled: Boolean(userId) && canSeeParts, staleTime: 60_000 });
   const park = useQuery({ queryKey: ["oportunidades-parque-chasis", userId], queryFn: ({ signal }) => loadOpportunityPark(signal),
@@ -31,6 +35,8 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
   const transitions = useMemo(() => currentData.data && previousData.data && parkSize && customerTransitions(currentData.data, previousData.data, parkSize, history.data),
     [currentData.data, previousData.data, parkSize, history.data]);
   const opportunities = useMemo(() => currentData.data && park.data && parkSize && partsOpportunities(currentData.data, parkSize, park.data), [currentData.data, parkSize, park.data]);
+  const equipment = useMemo(() => currentData.data && park.data && serviced.data && parkEquipmentCoverage(currentData.data, park.data, serviced.data),
+    [currentData.data, park.data, serviced.data]);
   const priorYear = previous.from.slice(0, 4);
   const currentYear = current.from.slice(0, 4);
   if (!canSeeParts) return <p className="py-12 text-center text-sm text-muted-foreground">Oportunidades requiere acceso a Parque y Ventas de Repuestos.</p>;
@@ -47,10 +53,10 @@ export function OpportunitiesTab({ userId, current, previous, canSeeParts }: {
         empty={previousData.isError || currentData.isError || park.isError ? "No se pudo comprobar la cobertura de ambos períodos." : transitions ? "Sin clientes comparables al corte." : "Cargando cobertura…"}>
         {!!transitions?.clients && <ServiceContinuity report={transitions} priorYear={priorYear} currentYear={currentYear} />}
       </ChartPanel>
-      <ChartPanel title="Cobertura por tipo de máquina"
-        empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : opportunities ?
-          "Sin compradores de repuestos en el período." : "Cargando cobertura…"}>
-        {!!opportunities?.equipment.length && <EquipmentCoverage equipment={opportunities.equipment} />}
+      <ChartPanel title="Máquinas atendidas por tipo"
+        empty={currentData.isError || park.isError || serviced.isError ? "No se pudo comprobar la atención por chasis." :
+          equipment ? "Sin máquinas con cobertura verificable." : "Cargando cobertura…"}>
+        {!!equipment?.length && <EquipmentCoverage equipment={equipment} />}
       </ChartPanel>
       <ChartPanel title="Compras de repuestos y cobertura de servicio"
         empty={currentData.isError || park.isError ? "No se pudo comprobar la cobertura." : "Cargando cobertura…"}>

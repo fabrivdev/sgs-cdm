@@ -37,7 +37,7 @@ function opportunityMachines(park: ParkRow[]) {
     else if (existing && existing.owner !== row.cliente_id) byChassis.set(chassis, null);
     else if (existing && existing.type !== type) existing.type = "OTRO";
   }
-  return [...byChassis.values()].filter(machine => machine !== null);
+  return [...byChassis.entries()].flatMap(([chassis, machine]) => machine ? [{ chassis, ...machine }] : []);
 }
 
 export function opportunityParkSize(park: ParkRow[]) {
@@ -46,6 +46,45 @@ export function opportunityParkSize(park: ParkRow[]) {
     machines.set(owner, (machines.get(owner) ?? 0) + 1);
   }
   return machines;
+}
+
+export function coverageOrderNumbers(services: UnifiedCoverage["services"]) {
+  return [...new Set(services.map(([, , evidenceId, evidence]) => {
+    if (evidence !== "jornada") return evidenceId;
+    const separator = evidenceId.lastIndexOf(":");
+    return separator > 0 ? evidenceId.slice(0, separator) : "";
+  }))];
+}
+
+export async function loadServicedChassis(orderNumbers: string[], signal: AbortSignal) {
+  if (orderNumbers.includes("")) throw new Error("Referencia de orden inválida.");
+  const serviced = new Set<string>();
+  const batchSize = 100;
+  for (let index = 0; index < orderNumbers.length; index += batchSize) {
+    const batch = orderNumbers.slice(index, index + batchSize);
+    const { data, error } = await supabase.from("ordenes_servicio_importadas").select("os_numero,nro_chasis")
+      .in("os_numero", batch).abortSignal(signal);
+    if (error) throw error;
+    if (new Set(data.map(row => row.os_numero)).size !== batch.length) {
+      throw new Error("No se pudieron comprobar los chasis de las órdenes atendidas.");
+    }
+    for (const row of data) serviced.add(reportChassisKey(row.nro_chasis));
+  }
+  return serviced;
+}
+
+export function parkEquipmentCoverage(coverage: UnifiedCoverage, equipment: ParkRow[], serviced: ReadonlySet<string>) {
+  const owners = new Set(coverage.owners);
+  const uncertain = new Set(coverage.uncertainOwners);
+  const byType = new Map<EquipmentType, { label: string; machines: number; open: number }>();
+  for (const { owner, type, chassis } of opportunityMachines(equipment)) {
+    if (!owners.has(owner) || uncertain.has(owner)) continue;
+    const row = byType.get(type) ?? { label: equipmentLabels[type], machines: 0, open: 0 };
+    row.machines++;
+    if (!serviced.has(chassis)) row.open++;
+    byType.set(type, row);
+  }
+  return [...byType.values()].sort((a, b) => b.open - a.open || b.machines - a.machines || a.label.localeCompare(b.label, "es"));
 }
 
 function periodActivity(coverage: UnifiedCoverage) {
@@ -101,13 +140,6 @@ export function partsOpportunities(coverage: UnifiedCoverage, park: ReadonlyMap<
   const customers = new Map(equipment.filter(row => row.cliente_id && row.clientes)
     .map(row => [row.cliente_id!, row.clientes!]));
   const branchFor = (id: string) => customers.get(id)?.sucursal?.trim() || "Sin sucursal";
-  const typesByOwner = new Map<string, Set<EquipmentType>>();
-  for (const { owner, type } of opportunityMachines(equipment)) {
-    const types = typesByOwner.get(owner) ?? new Set<EquipmentType>();
-    types.add(type);
-    typesByOwner.set(owner, types);
-  }
-  const byEquipment = new Map<EquipmentType, { label: string; buyers: number; open: number }>();
   const branches = new Map<string, { label: string; parkClients: number; buyers: number; open: number }>();
   for (const id of park.keys()) {
     const label = branchFor(id);
@@ -130,14 +162,7 @@ export function partsOpportunities(coverage: UnifiedCoverage, park: ReadonlyMap<
     const label = branchFor(id);
     const branch = branches.get(label)!;
     branch.buyers++;
-    const withoutService = !service.has(id);
-    for (const type of typesByOwner.get(id) ?? []) {
-      const row = byEquipment.get(type) ?? { label: equipmentLabels[type], buyers: 0, open: 0 };
-      row.buyers++;
-      if (withoutService) row.open++;
-      byEquipment.set(type, row);
-    }
-    if (!withoutService) continue;
+    if (service.has(id)) continue;
     branch.open++;
     clients++;
     const months = [...monthTotals.values()].filter(amount => amount > 0).length;
@@ -168,6 +193,5 @@ export function partsOpportunities(coverage: UnifiedCoverage, park: ReadonlyMap<
     cursor.setUTCMonth(cursor.getUTCMonth() + 1);
   }
   return { clients, repeat, trend,
-    equipment: [...byEquipment.values()].sort((a, b) => b.open - a.open || b.buyers - a.buyers || a.label.localeCompare(b.label, "es")),
     branches: [...branches.values()].sort((a, b) => b.open - a.open || a.label.localeCompare(b.label)) };
 }

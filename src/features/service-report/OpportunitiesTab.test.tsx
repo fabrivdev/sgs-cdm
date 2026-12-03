@@ -25,10 +25,11 @@ it("shows the cohort outcome and coverage by equipment without interactive chart
     ...previous, owners: ["C1"], parts: [], services: [["C1", "2025-01-15", "DOLPHIN", "apertura_historica"]], uncertainOwners: [],
   } satisfies Omit<UnifiedCoverage, "version" | "policy">);
   client.setQueryData(["oportunidades-historial-servicio", userId, current.from], new Map([["C1", "2025-01-15"]]));
+  client.setQueryData(["oportunidades-chasis-atendidos", userId, current.from, current.to, []], new Set());
   client.setQueryData(["oportunidades-parque-chasis", userId], [{ id: "1", serie: "P43001", subgrupo: "TRACTORES", cliente_id: "C1", clientes: { sucursal: "Santa Rita" } }]);
   render(<QueryClientProvider client={client}><OpportunitiesTab userId={userId} current={current} previous={previous} canSeeParts /></QueryClientProvider>);
   const first = screen.getByRole("heading", { name: "Continuidad del servicio" }).closest("section");
-  const second = screen.getByRole("heading", { name: "Cobertura por tipo de máquina" }).closest("section");
+  const second = screen.getByRole("heading", { name: "Máquinas atendidas por tipo" }).closest("section");
   const third = screen.getByRole("heading", { name: "Compras de repuestos y cobertura de servicio" }).closest("section");
   const fourth = screen.getByRole("heading", { name: "Oportunidad por sucursal" }).closest("section");
   expect(within(first!).getByText("Con servicio", { exact: true })).toBeVisible();
@@ -36,9 +37,9 @@ it("shows the cohort outcome and coverage by equipment without interactive chart
   expect(within(first!).getByText("Primer servicio registrado")).toBeVisible();
   expect(within(first!).getByText("Recuperados de años anteriores")).toBeVisible();
   expect(within(first!).getByText(/100\s*%/)).toBeVisible();
-  expect(within(second!).getByText("Sin servicio registrado")).toBeVisible();
+  expect(within(second!).getByText("Máquinas sin servicio registrado")).toBeVisible();
   expect(within(second!).getByText("Tractores")).toBeVisible();
-  expect(within(second!).getByText(/1 de 1/)).toBeVisible();
+  expect(within(second!).getByText(/0 de 1/)).toBeVisible();
   expect(within(second!).queryByRole("table")).not.toBeInTheDocument();
   expect(within(third!).queryByText("sin servicio al corte", { exact: true })).not.toBeInTheDocument();
   expect(within(third!).queryByText(/Total de compradores/)).not.toBeInTheDocument();
