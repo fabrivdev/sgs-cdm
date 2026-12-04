@@ -51,30 +51,17 @@ describe("shared mobile header", () => {
       expect(nav.queryByRole("button",{name:"Gastos de mantenimiento"})).not.toBeInTheDocument();
     }
   });
-  it("keeps the former welcome out of the Panorama branch for authorized roles", async () => {
+  it.each(["operativo", "gerencia", "admin"])("hides Panorama and Campi welcome for %s", async role => {
     auth.user = { id: "user-1" };
-    auth.isAdmin = false;
+    auth.roles = [role];
+    auth.isAdmin = role === "admin";
+    auth.isGerencia = role === "gerencia";
     setup();
+    expect(screen.queryByText("Panorama", { exact: true })).not.toBeInTheDocument();
     expect(screen.queryByTestId("campi-slot")).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("button", { name: "Abrir menú de cuenta" }), { key: "Enter" });
     await screen.findByRole("menuitem", { name: "Cerrar sesión" });
-    expect(screen.queryByText("Conocer a Campi")).not.toBeInTheDocument();
-    cleanup();
-
-    auth.isGerencia = true;
-    setup();
-    expect(screen.queryByTestId("campi-slot")).not.toBeInTheDocument();
-    fireEvent.keyDown(screen.getByRole("button", { name: "Abrir menú de cuenta" }), { key: "Enter" });
-    await screen.findByRole("menuitem", { name: "Cerrar sesión" });
-    expect(screen.queryByText("Conocer a Campi")).not.toBeInTheDocument();
-    cleanup();
-
-    auth.isGerencia = false;
-    auth.isAdmin = true;
-    setup();
-    expect(screen.queryByTestId("campi-slot")).not.toBeInTheDocument();
-    fireEvent.keyDown(screen.getByRole("button", { name: "Abrir menú de cuenta" }), { key: "Enter" });
-    await screen.findByRole("menuitem", { name: "Cerrar sesión" });
+    expect(screen.queryByRole("menuitem", { name: "Panorama" })).not.toBeInTheDocument();
     expect(screen.queryByText("Conocer a Campi")).not.toBeInTheDocument();
   });
   it.each(["/parque-ventas", "/servicios/ventas", "/repuestos/ventas", "/parque-stock"])("groups the logo and name on %s with named icon controls", path => {

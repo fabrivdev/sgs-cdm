@@ -1,5 +1,7 @@
 # Panorama: integración a main — 30/10/2026
 
+Desde el 04/12/2026, Panorama queda apagado en la app mediante `PANORAMA_ENABLED` en `src/lib/constants.ts`. El acceso desaparece de la barra lateral y del menú de cuenta para todos los roles. Los enlaces guardados a `/panorama` vuelven al inicio con los permisos habituales. El código y las preferencias se conservan.
+
 Desde el 21/11/2026, el primer acceso a Panorama abre directamente el selector de temas, también para usuarios que habían empezado la bienvenida. Las prioridades se guardan al pulsar «Ver mi Panorama». Las cuentas con prioridades guardadas entran a su tablero.
 
 La integración de octubre retiró el control temporal **Probar recorrido inicial**, su navegación de prueba y el estado de preview. En esa versión, el primer acceso todavía empezaba con la bienvenida V12 antes del selector.

@@ -1,3 +1,5 @@
+export const PANORAMA_ENABLED = false;
+
 export const SUCURSALES = [
   "Santa Rita",
   "Santa Rosa",

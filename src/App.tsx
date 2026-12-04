@@ -5,6 +5,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/hooks/useAuth";
+import { PANORAMA_ENABLED } from "@/lib/constants";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { AppLayout } from "@/components/AppLayout";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -219,7 +220,12 @@ const App = () => (
                   }
                 />
                 <Route path="/sin-acceso" element={<SinAcceso />} />
-                <Route path="/panorama" element={<ProtectedRoute requireRoles={["admin", "gerencia"]}><CampiPanorama /></ProtectedRoute>} />
+                <Route
+                  path="/panorama"
+                  element={PANORAMA_ENABLED
+                    ? <ProtectedRoute requireRoles={["admin", "gerencia"]}><CampiPanorama /></ProtectedRoute>
+                    : <Navigate to="/" replace />}
+                />
               </Route>
               <Route path="*" element={<NotFound />} />
             </Routes>

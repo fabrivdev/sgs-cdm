@@ -64,7 +64,7 @@ import { useUnseen } from "@/hooks/useUnseen";
 import { NotificationsPanel } from "@/components/NotificationsPanel";
 import { cn } from "@/lib/utils";
 import { AIAssistant } from "@/components/assistant/AIAssistant";
-import { nivelLabel } from "@/lib/constants";
+import { nivelLabel, PANORAMA_ENABLED } from "@/lib/constants";
 import { APP_NAME, APP_SHORT_NAME, AppLogo } from "@/components/AppBrand";
 import { HelpDrawer } from "@/components/layout/HelpDrawer";
 import type { SectionKey } from "@/lib/permissions";
@@ -210,7 +210,7 @@ function ModuloNavGroup({
 
 export function AppLayout({ children, preview }: { children?: React.ReactNode; preview?: { modulo: string; profileName: string; levelLabel: string } }) {
   const { user, profile, isAdmin, isGerencia, hasModuloAccess, hasSectionAccess, can, signOut, roles, moduloAccess } = useAuth();
-  const canSeeCampi = isAdmin || isGerencia;
+  const showPanorama = PANORAMA_ENABLED && !preview && (isAdmin || isGerencia);
   const unseen = useUnseen();
   const location = useLocation();
   const navigate = useNavigate();
@@ -296,7 +296,7 @@ export function AppLayout({ children, preview }: { children?: React.ReactNode; p
         </SidebarHeader>
 
         <SidebarContent className="gap-1 px-1 py-3">
-          {!preview && canSeeCampi && <SidebarGroup className="p-0">
+          {showPanorama && <SidebarGroup className="p-0">
             <SidebarMenu className="px-2">
               <SidebarMenuItem>
                 <SidebarMenuButton asChild isActive={location.pathname === '/panorama'} tooltip="Panorama" className="h-10 rounded-lg px-2 text-[13px] data-[active=true]:bg-primary/10 data-[active=true]:text-primary">
@@ -378,7 +378,7 @@ export function AppLayout({ children, preview }: { children?: React.ReactNode; p
                     Administración
                   </DropdownMenuItem>
                 )}
-                {!preview && canSeeCampi && <DropdownMenuItem onClick={() => navigate('/panorama')}>
+                {showPanorama && <DropdownMenuItem onClick={() => navigate('/panorama')}>
                   <ChartNoAxesCombined className="mr-2 h-4 w-4" />
                   Panorama
                 </DropdownMenuItem>}
@@ -391,7 +391,7 @@ export function AppLayout({ children, preview }: { children?: React.ReactNode; p
           </div>
         </header>
 
-        <main id="main-content" className={location.pathname === '/panorama' ? 'min-w-0 pb-0' : 'min-w-0 pb-6'}>
+        <main id="main-content" className={showPanorama && location.pathname === '/panorama' ? 'min-w-0 pb-0' : 'min-w-0 pb-6'}>
           <div key={location.pathname} className="min-w-0 app-page-enter">{children ?? <Outlet />}</div>
         </main>
 
