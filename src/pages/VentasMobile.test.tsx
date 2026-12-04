@@ -5,7 +5,7 @@ import Ventas, { type VentasArea } from "./Ventas";
 
 const { rpc, exported, can, viewport } = vi.hoisted(() => ({ rpc: vi.fn(), exported: vi.fn(), can: vi.fn(() => true), viewport: { mobile: true } }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc } }));
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ can }) }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ can, hasSectionAccess: () => false }) }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.mobile }));
 vi.mock("@/hooks/useServicioTecnicos", () => ({ useServicioTecnicos: () => ({ data: [] }) }));
 vi.mock("@/components/ventas/salesTableExport", () => ({ exportSalesTable: exported }));

@@ -3,6 +3,10 @@ import { periodMoneyColumn, comparisonColumn, comparisonExports } from "./salesP
 import type { PeriodComparisons } from "./salesPeriodComparison";
 import { SalesDataTable, type SalesDisplayColumn } from "./SalesDataTable";
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
+import type { Database } from "@/integrations/supabase/types";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMobileDisclosure } from "@/hooks/useMobileDisclosure";
 import { MobileSalesTable } from "./MobileSalesTable";
@@ -71,10 +75,14 @@ export type MaquinasDashboardResponse = {
 };
 
 type ExplorerView = "resumen" | "vendedores" | "clientes" | "maquinas" | "detalle";
-type SummaryRow = MaquinasResumen & { key: string; marca?: string; tipo?: string; modelo?: string; condicion?: string };
+type PendingSale = Database["public"]["Functions"]["ventas_maquinas_pendientes_v1"]["Returns"][number];
+type PendingFilters = { sucursal: string; buscar: string; marca: string; tipoMaquina: string; vendedor: string };
+type SellerPending = { units: number; valuedUnits: number; amount: number | null };
+type SummaryRow = MaquinasResumen & { key: string; marca?: string; tipo?: string; modelo?: string; condicion?: string; pending?: SellerPending };
 
 const integer = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 1 });
+const pendingMoney = new Intl.NumberFormat("es-PY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const shortDate = (value: string) => value.slice(0, 10).split("-").reverse().join("/");
 const conditionLabel = (value: string | null | undefined) => {
   const normalized = String(value ?? "").trim().toUpperCase();
@@ -211,17 +219,41 @@ export function MaquinasPanorama({ data, loading, error, periodMode, selectedPer
 
 const BRAND_ORDER = ["CLAAS", "HORSCH", "Otros"];
 
-function SummaryTable({ label, grid, minWidth, rows, share, total, empty }: { label: string; grid: string; minWidth: string; rows: Array<MaquinasResumen & { key: string }>; share: (value: number) => string; total: number; empty: string }) {
+function SummaryTable({ label, grid, minWidth, rows, share, total, empty, showPending = false, pendingHint }: {
+  label: string; grid: string; minWidth: string; rows: SummaryRow[]; share: (value: number) => string; total: number;
+  empty: string; showPending?: boolean; pendingHint?: string;
+}) {
   const isMobile = useIsMobile(1024);
-  const columns: SalesColumn<MaquinasResumen & { key: string }>[] = [
-    { key: "key", label, kind: "text", value: r => r.key }, ...metricColumns<MaquinasResumen & { key: string }>(total),
+  const pendingUnitsTitle = "Unidades de notas de pedido emitidas en el período que siguen pendientes hoy";
+  const pendingColumns: SalesDisplayColumn<SummaryRow>[] = [
+    { key: "pendingUnits", label: "Uds. pend.", kind: "number", align: "center", value: r => r.pending?.units,
+      render: r => <span title={pendingHint ?? pendingUnitsTitle}>{r.pending ? integer.format(r.pending.units) : "—"}</span> },
+    { key: "pendingAmount", label: "Pendiente de facturar", kind: "number", align: "right", value: r => r.pending?.amount,
+      excelFormat: '"$" #,##0.00', render: r => {
+        const pending = r.pending;
+        const unvalued = pending ? pending.units - pending.valuedUnits : 0;
+        const amount = pending?.amount;
+        return <span title={pendingHint ?? (unvalued ? `${integer.format(unvalued)} uds. sin valor acordado en USD` : "Valor acordado en USD de las unidades pendientes")}>
+          {amount == null ? "—" : `${unvalued ? "≥ " : ""}$ ${pendingMoney.format(amount)}`}
+        </span>;
+      } },
   ];
-  const table = useSectionTable({ rows, columns, title: `Máquinas por ${label.toLowerCase()}`, fileName: `ventas-maquinas-${label.toLowerCase()}.xlsx`, initialSort: { key: "total", direction: "desc" } });
-  if (isMobile) return <MobileSalesTable title={`Máquinas por ${label.toLowerCase()}`} rows={table.ordered} columns={columns} rowKey={r => r.key} sort={table.sort} toggleSort={table.toggleSort} empty={empty} />;
+  const columns: SalesDisplayColumn<SummaryRow>[] = [
+    { key: "key", label, kind: "text", value: r => r.key }, ...metricColumns<SummaryRow>(total), ...(showPending ? pendingColumns : []),
+  ];
+  const exportColumns: SalesColumn<SummaryRow>[] = showPending ? [
+    ...columns.map(c => c.key === "pendingAmount" ? { ...c, label: "Pendiente de facturar (USD con valor)" }
+      : c.key === "pendingUnits" ? { ...c, label: "Uds. pendientes" } : c),
+    { key: "pendingUnvalued", label: "Uds. pendientes sin valor en USD", kind: "number",
+      value: r => r.pending ? r.pending.units - r.pending.valuedUnits : null },
+  ] : columns;
+  const table = useSectionTable({ rows, columns, exportColumns, title: `Máquinas por ${label.toLowerCase()}`, fileName: `ventas-maquinas-${label.toLowerCase()}.xlsx`, initialSort: { key: "total", direction: "desc" } });
+  if (isMobile) return <MobileSalesTable title={`Máquinas por ${label.toLowerCase()}`} rows={table.ordered} columns={columns} rowKey={r => r.key} sort={table.sort} toggleSort={table.toggleSort} empty={empty}
+    countKey={showPending ? "pendingUnits" : undefined} countLabel="Pend." />;
   return <div className="overflow-hidden rounded-md border"><div className="overflow-x-auto"><div className={minWidth}>
     <TableScroll rows={rows.length}>
-    <div className={`grid ${grid} ${scrollHead} bg-muted/60 px-3 py-2 text-[11px] font-medium text-muted-foreground ${salesHeader}`}>{columns.map(c => <div key={c.key} className={`min-w-0 ${salesColumnClass(c.label)}`}>{table.heading(c.key)}</div>)}</div>
-    {!rows.length ? <div className="py-10 text-center text-[12px] text-muted-foreground">{empty}</div> : table.ordered.map(row => <div key={row.key} className={`grid ${grid} items-center border-t px-3 py-2 text-[12px]`}><div className="truncate font-medium" title={row.key}>{label === "Marca" ? <MarcaBadge marca={row.key} className="text-[10px]" /> : row.key}</div><div className="text-center tabular-nums">{decimal.format(row.vendidas)}</div><div className="text-center tabular-nums text-muted-foreground">{decimal.format(row.notas_credito)}</div><div className="text-center font-medium tabular-nums">{decimal.format(row.netas)}</div><div className="text-center tabular-nums">{integer.format(row.clientes)}</div><div className="text-center tabular-nums">{integer.format(row.facturas)}</div><div className="text-right font-semibold tabular-nums">{money(row.total)}</div><div className="text-right tabular-nums">{share(row.total)}</div></div>)}
+    <div className={`grid ${grid} ${scrollHead} bg-muted/60 px-3 py-2 text-[11px] font-medium text-muted-foreground ${salesHeader}`}>{columns.map(c => <div key={c.key} className={`min-w-0 ${salesColumnClass(c.label, c.align === "center" ? "quantity" : c.align === "right" ? "money" : "text")}`}>{table.heading(c.key)}</div>)}</div>
+    {!rows.length ? <div className="py-10 text-center text-[12px] text-muted-foreground">{empty}</div> : table.ordered.map(row => <div key={row.key} className={`grid ${grid} items-center border-t px-3 py-2 text-[12px]`}><div className="truncate font-medium" title={row.key}>{label === "Marca" ? <MarcaBadge marca={row.key} className="text-[10px]" /> : row.key}</div><div className="text-center tabular-nums">{decimal.format(row.vendidas)}</div><div className="text-center tabular-nums text-muted-foreground">{decimal.format(row.notas_credito)}</div><div className="text-center font-medium tabular-nums">{decimal.format(row.netas)}</div><div className="text-center tabular-nums">{integer.format(row.clientes)}</div><div className="text-center tabular-nums">{integer.format(row.facturas)}</div><div className="text-right font-semibold tabular-nums">{money(row.total)}</div><div className="text-right tabular-nums">{share(row.total)}</div>{showPending && pendingColumns.map(column => <div key={column.key} className={cn("whitespace-nowrap tabular-nums", column.align === "center" ? "text-center" : "text-right")}>{column.render?.(row)}</div>)}</div>)}
     </TableScroll>
   </div></div>{rows.length > 0 && <RowCount rows={rows.length} label="filas" />}</div>;
 }
@@ -237,13 +269,60 @@ function SummaryView({ summary, lines }: { summary: MaquinasResumen; lines: Maqu
   </div>;
 }
 
-function SellersTable({ summary, lines }: { summary: MaquinasResumen; lines: MaquinaVentaLinea[] }) {
-  const bySeller = useMemo(() => [...group(lines, line => sellerLabel(line.comercial))].map(([key, values]) => ({ key, ...summarize(values) })).sort((a, b) => Number(a.key === "Sin vendedor") - Number(b.key === "Sin vendedor") || b.total - a.total), [lines]);
+function SellersTable({ summary, lines, pending, showPending, pendingHint }: {
+  summary: MaquinasResumen; lines: MaquinaVentaLinea[]; pending?: PendingSale[]; showPending?: boolean; pendingHint?: string;
+}) {
+  const bySeller = useMemo(() => {
+    const sales = group(lines, line => sellerLabel(line.comercial));
+    const backlog = new Map<string, SellerPending>();
+    for (const row of pending ?? []) {
+      const key = sellerLabel(row.comercial);
+      const current = backlog.get(key) ?? { units: 0, valuedUnits: 0, amount: null };
+      current.units += row.unidades;
+      current.valuedUnits += row.unidades_valoradas_usd;
+      if (row.monto_usd != null) current.amount = (current.amount ?? 0) + row.monto_usd;
+      backlog.set(key, current);
+    }
+    return Array.from(new Set([...sales.keys(), ...backlog.keys()]), key => ({
+      key, ...summarize(sales.get(key) ?? []),
+      pending: pending ? backlog.get(key) ?? { units: 0, valuedUnits: 0, amount: 0 } : undefined,
+    })).sort((a, b) => Number(a.key === "Sin vendedor") - Number(b.key === "Sin vendedor") || b.total - a.total);
+  }, [lines, pending]);
   const share = (value: number) => summary.total ? `${Math.round(value / summary.total * 100)}%` : "—";
-  const grid = "grid-cols-[minmax(0,1.5fr)_repeat(5,minmax(0,.75fr))_minmax(0,1fr)_minmax(0,.75fr)]";
+  const grid = showPending
+    ? "grid-cols-[minmax(140px,1.5fr)_minmax(72px,.75fr)_minmax(120px,1fr)_repeat(3,minmax(68px,.75fr))_minmax(118px,1fr)_minmax(86px,.75fr)_minmax(100px,.75fr)_minmax(154px,1fr)]"
+    : "grid-cols-[minmax(0,1.5fr)_repeat(5,minmax(0,.75fr))_minmax(0,1fr)_minmax(0,.75fr)]";
   return <div className="mt-3">
-    <SummaryTable label="Vendedor" grid={grid} minWidth="min-w-0" rows={bySeller} share={share} total={summary.total} empty="Sin vendedores identificados." />
+    <SummaryTable label="Vendedor" grid={grid} minWidth={showPending ? "min-w-[1018px]" : "min-w-0"} rows={bySeller} share={share} total={summary.total}
+      empty="Sin vendedores identificados." showPending={showPending} pendingHint={pendingHint} />
   </div>;
+}
+
+function SellersWithPending({ summary, lines, filters, desde, hasta }: {
+  summary: MaquinasResumen; lines: MaquinaVentaLinea[]; filters: PendingFilters; desde: string; hasta: string;
+}) {
+  const { user } = useAuth();
+  const byBranch = filters.sucursal !== "TODAS";
+  const args = { p_desde: desde, p_hasta: hasta, p_buscar: filters.buscar.trim() || undefined,
+    p_marca: filters.marca || undefined, p_tipo_maquina: filters.tipoMaquina || undefined, p_vendedor: filters.vendedor || undefined };
+  const query = useQuery({
+    queryKey: ["machine-sales-pending-billing", user?.id, args],
+    enabled: Boolean(user?.id) && !byBranch,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase.rpc("ventas_maquinas_pendientes_v1", args).abortSignal(signal);
+      if (error) throw error;
+      return data;
+    },
+  });
+  const hint = byBranch ? "Pendientes disponibles con todas las sucursales. La nota de pedido no registra sucursal."
+    : query.isError ? "No se pudo consultar el pendiente de facturar" : !query.data ? "Consultando notas de pedido…" : undefined;
+  return <>
+    {query.isError && !byBranch && <div role="alert" className="mt-3 flex items-center gap-3 text-xs text-destructive">
+      {hint}<button type="button" className="min-h-11 underline" onClick={() => void query.refetch()}>Reintentar</button>
+    </div>}
+    <SellersTable summary={summary} lines={lines} showPending pending={byBranch || query.isError ? undefined : query.data} pendingHint={hint} />
+  </>;
 }
 
 function MachinesTable({ lines }: { lines: MaquinaVentaLinea[] }) {
@@ -349,7 +428,11 @@ function DetailTable({ lines }: { lines: MaquinaVentaLinea[] }) {
   </>;
 }
 
-export function MaquinasExplorer({ data, loading, error, desde, hasta, selectedPeriod = null }: { data: MaquinasDashboardResponse | null; loading: boolean; error: string | null; desde: string; hasta: string; selectedPeriod?: string | null }) {
+export function MaquinasExplorer({ data, loading, error, desde, hasta, pendingFilters }: {
+  data: MaquinasDashboardResponse | null; loading: boolean; error: string | null; desde: string; hasta: string; pendingFilters?: PendingFilters;
+}) {
+  const { hasSectionAccess } = useAuth();
+  const canReadPending = Boolean(pendingFilters && hasSectionAccess("parque.operaciones"));
   const [view, setView] = useSalesExplorerView<ExplorerView>("resumen", "detalle");
   const lines = useMemo(() => (data?.lineas ?? []).filter(line => line.fecha >= desde && line.fecha <= hasta).map(line => ({ ...line, cliente_facturado: canonicalClientName(line.cliente_facturado) })), [data, desde, hasta]);
   const summary = useMemo(() => summarize(lines), [lines]);
@@ -358,7 +441,9 @@ export function MaquinasExplorer({ data, loading, error, desde, hasta, selectedP
     {loading ? <div className="py-16 text-center text-[12px] text-muted-foreground">Cargando ventas de máquinas…</div>
       : error ? <div role="alert" className="py-16 text-center text-[12px] text-destructive">{error}</div>
       : view === "resumen" ? <SummaryView summary={summary} lines={lines} />
-      : view === "vendedores" ? <SellersTable summary={summary} lines={lines} />
+      : view === "vendedores" ? canReadPending && pendingFilters
+        ? <SellersWithPending summary={summary} lines={lines} filters={pendingFilters} desde={desde} hasta={hasta} />
+        : <SellersTable summary={summary} lines={lines} />
       : view === "clientes" ? <ClientsTable lines={lines} />
       : view === "maquinas" ? <MachinesTable lines={lines} />
       : <DetailTable lines={lines} />}

@@ -6,7 +6,7 @@ import Ventas from "./Ventas";
 
 const { rpc, viewport } = vi.hoisted(() => ({ rpc: vi.fn(), viewport: { mobile: true } }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc } }));
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ can: () => false }) }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ can: () => false, hasSectionAccess: () => false }) }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.mobile }));
 // The area-change test only needs the services boundary; machine reports and filters stay real.
 vi.mock("@/components/ventas/ServiciosPanorama", () => ({ ServiciosPanorama: () => <div>Panorama de servicios</div> }));

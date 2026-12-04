@@ -1,9 +1,12 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MaquinasExplorer, MaquinasPanorama, type MaquinasDashboardResponse } from "./MaquinasVentas";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 vi.mock("@/components/ventas/MachineHistorySheet", () => ({ MachineHistorySheet: () => null }));
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ can: () => true }) }));
+const pendingRpc = vi.hoisted(() => vi.fn());
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: pendingRpc } }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ can: () => true, user: { id: "sales" }, hasSectionAccess: () => true }) }));
 afterEach(cleanup);
 
 const data: MaquinasDashboardResponse = {
@@ -20,6 +23,29 @@ function setup() {
 }
 
 describe("Ventas de Máquinas", () => {
+  it("combina ventas y pedidos pendientes por vendedor y conserva vendedores sin facturas", async () => {
+    pendingRpc.mockReturnValue({ abortSignal: async () => ({ error: null, data: [
+      { comercial: "Carlos", unidades: 2, unidades_valoradas_usd: 1, monto_usd: 140000.99 },
+      { comercial: "Bruno", unidades: 1, unidades_valoradas_usd: 0, monto_usd: null },
+    ] }) });
+    const filters = { sucursal: "TODAS", buscar: "", marca: "HORSCH", tipoMaquina: "", vendedor: "" };
+    const client = new QueryClient();
+    const { rerender } = render(<QueryClientProvider client={client}>
+      <MaquinasExplorer data={data} loading={false} error={null} desde="2026-08-01" hasta="2026-08-31" pendingFilters={filters} />
+    </QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Vendedores" }));
+    expect(await screen.findByText("BRUNO")).toBeInTheDocument();
+    expect(screen.getByText("CARLOS BENITEZ").closest(".grid")).toHaveTextContent("≥ $ 140.000,99");
+    expect(screen.getByText("CARLOS BENITEZ").closest(".grid")).toHaveTextContent("$ 280.000");
+    expect(pendingRpc).toHaveBeenCalledWith("ventas_maquinas_pendientes_v1",
+      expect.objectContaining({ p_desde: "2026-08-01", p_hasta: "2026-08-31", p_marca: "HORSCH" }));
+    rerender(<QueryClientProvider client={client}>
+      <MaquinasExplorer data={data} loading={false} error={null} desde="2026-08-01" hasta="2026-08-31"
+        pendingFilters={{ ...filters, sucursal: "Santa Rita" }} />
+    </QueryClientProvider>);
+    expect(screen.queryByText("BRUNO")).not.toBeInTheDocument();
+    expect(screen.getAllByTitle(/Pendientes disponibles con todas las sucursales/)).toHaveLength(2);
+  });
   it("matches summary quantity and money headings to their rows", () => {
     const view = setup();
     const header = Array.from(view.container.querySelectorAll('.grid')).find(node => node.firstElementChild?.textContent === 'Marca')!;

@@ -488,7 +488,8 @@ function VentasContent({ area }: { area: VentasArea }) {
         )}
         {area === "maquinas" && <MaquinasPanorama data={maquinasData} loading={loading} error={error} periodMode={periodMode} selectedPeriod={selectedPeriod} onSelectPeriod={setSelectedPeriod} />}
         {(!mobile.active || mobile.view !== "periodos") && (area === "maquinas"
-          ? <MaquinasExplorer data={maquinasData} loading={loading} error={error} desde={explorerRange.desde} hasta={explorerRange.hasta} selectedPeriod={selectedPeriod} />
+          ? <MaquinasExplorer data={maquinasData} loading={loading} error={error} desde={explorerRange.desde} hasta={explorerRange.hasta}
+              pendingFilters={{ sucursal, buscar, marca, tipoMaquina, vendedor: machineSeller }} />
           : <SalesExplorer area={area} data={data} loading={loading} desde={explorerRange.desde} hasta={explorerRange.hasta} sucursal={sucursal} buscar={buscar} tipoTiempo={tipoTiempo} marca={marca} tipoMaquina={tipoMaquina} filtros={serviceFilters} />)}
       </>}
     </PageShell></SalesSectionExportsProvider>

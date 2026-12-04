@@ -463,7 +463,7 @@
       "id": "NP",
       "title": "Nota de pedido y unidades comerciales",
       "module": "parque",
-      "description": "Pedido comercial con cliente/vendedor, líneas y unidades. Puede conservar varios PDF, pero cada unidad solo queda facturada cuando una venta positiva canónica coincide con su chasis y no precede a la NP; su avance físico no debe reiniciarse al editar datos administrativos.",
+      "description": "Pedido comercial con cliente/vendedor, líneas y unidades. Puede conservar varios PDF, pero cada unidad solo queda facturada cuando una venta positiva canónica coincide con su chasis y no precede a la NP; su avance físico no debe reiniciarse al editar datos administrativos. Ventas de Máquinas presenta por vendedor unidades y valor acordado en USD pendientes de las NP emitidas en el rango, con verificación de ventas por chasis y permisos de Ventas y Pedidos.",
       "tables": [
         "maquinaria_operaciones",
         "maquinaria_operacion_lineas",

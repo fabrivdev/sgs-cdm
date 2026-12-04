@@ -12203,6 +12203,22 @@ export type Database = {
         Args: { p_carga_id: string }
         Returns: undefined
       }
+      ventas_maquinas_pendientes_v1: {
+        Args: {
+          p_desde: string
+          p_hasta: string
+          p_buscar?: string
+          p_marca?: string
+          p_tipo_maquina?: string
+          p_vendedor?: string
+        }
+        Returns: {
+          comercial: string | null
+          unidades: number
+          unidades_valoradas_usd: number
+          monto_usd: number | null
+        }[]
+      }
       ventas_maquinas_dashboard_filtros_v2: {
         Args: {
           p_agrupacion?: string

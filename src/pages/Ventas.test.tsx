@@ -6,7 +6,7 @@ import {SalesExplorer} from "./Ventas";
 import {documentsFixture,clientsFixture} from "@/test/sales-fixtures";
 const {rpc,from}=vi.hoisted(()=>({rpc:vi.fn(),from:vi.fn()}));
 vi.mock("@/integrations/supabase/client",()=>({supabase:{rpc,from}}));
-vi.mock("@/hooks/useAuth",()=>({useAuth:()=>({can:()=>true})}));
+vi.mock("@/hooks/useAuth",()=>({useAuth:()=>({can:()=>true,hasSectionAccess:()=>false})}));
 afterEach(()=>{cleanup();rpc.mockReset();from.mockReset();});
 function setup(area:"servicios"|"repuestos"="servicios"){
  const currentLines=[
