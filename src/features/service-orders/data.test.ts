@@ -9,7 +9,7 @@ const orderDefinition = readFileSync("supabase/migrations/20260528120000_add_os_
 const orderSchema = new Set([...orderDefinition.matchAll(/^\s+(\w+)\s+\w+/gm)].map(match => match[1]));
 orderSchema.add("fecha_cierre_os"); // 20260724150000_add_fecha_cierre_os.sql
 
-function clientFixture(options: { failure?: string; goal?: unknown; missingGoal?: boolean; many?: boolean; manyOrders?: boolean; profileError?: string; snapshotIds?: string[] } = {}) {
+function clientFixture(options: { failure?: string; goal?: unknown; missingGoal?: boolean; many?: boolean; manyOrders?: boolean; profileError?: string; snapshotIds?: string[]; orders?: ReturnType<typeof demoOrder>[] } = {}) {
   const calls: Array<{ table: string; fields?: string; order?: string; range?: number[]; date?: string; ids?: string[] }> = [];
   const source = (table: string) => {
     const call = { table } as typeof calls[number]; calls.push(call);
@@ -21,10 +21,10 @@ function clientFixture(options: { failure?: string; goal?: unknown; missingGoal?
         const missing = [...(call.fields?.split(",") ?? []), call.order].find(column => column && !orderSchema.has(column));
         if (missing) return { data: null, error: { code: "42703", message: `column ordenes_servicio_importadas.${missing} does not exist` } };
       }
-      const orders = options.manyOrders
+      const orders = options.orders ?? (options.manyOrders
         ? Array.from({ length: 1001 }, (_, i) => demoOrder({ os_numero: `01-${String(i).padStart(8, "0")}` }))
         : [demoOrder({ os_numero: "01-00000001" }), demoOrder({ os_numero: "02-00000001" }), demoOrder({ os_numero: "01-00000002" })]
-          .filter((_, i) => call.date === "fecha_abierta_os" ? i < 2 : i > 0);
+          .filter((_, i) => call.date === "fecha_abierta_os" ? i < 2 : i > 0));
       const rows = table === "ordenes_servicio_importadas" ? orders.filter(row => !call.ids || call.ids.includes(row.os_numero)) : table === "servicios" && options.many ? Array.from({ length: 1001 }, (_, i) => ({ id: String(i) })) : [];
       return { data: call.range ? rows.slice(call.range[0], call.range[1] + 1) : rows, error: null };
     };
@@ -35,6 +35,17 @@ function clientFixture(options: { failure?: string; goal?: unknown; missingGoal?
   return { calls, client: { from: source, rpc: (name: string) => name === "campi_os_snapshot_numeros_v1" ? Promise.resolve({ data: options.snapshotIds ?? [], error: null }) : source(name) } };
 }
 describe("operational source loader", () => {
+  it("requires current TOTVS membership for pre-migration open orders with an old import marker", async () => {
+    const carried = { situacion_os: "Abierta", fecha_abierta_os: "2026-06-20", fecha_cierre_os: null,
+      raw_data: { source_os_number: "00000001" } };
+    const { client } = clientFixture({ snapshotIds: ["vigente"], orders: [
+      demoOrder({ ...carried, os_numero: "vigente" }),
+      demoOrder({ ...carried, os_numero: "ausente" }),
+      demoOrder({ ...carried, os_numero: "cerrada", situacion_os: "Cerrada", fecha_cierre_os: "2026-08-10" }),
+    ] });
+    const { data } = await loadOperationsData(client, "2026-01-01", "2026-12-09");
+    expect(data.ordenesServicio.map(order => order.os_numero)).toEqual(["vigente", "cerrada"]);
+  });
   it("limits Panorama's open cohort to the latest TOTVS report identities", async () => {
     const { client, calls } = clientFixture({ snapshotIds: ["02-00000001"] });
     const result = await loadOperationsData(client, "2026-07-01", "2026-10-20", undefined, true);

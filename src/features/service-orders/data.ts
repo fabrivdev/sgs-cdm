@@ -2,6 +2,7 @@ import { addDays, format, parseISO, subYears } from "date-fns";
 import type { Tables } from "@/integrations/supabase/types";
 import type { OperationsData, Profile } from "./useOperationsModel";
 import { readProductivityGoal } from "@/lib/productivityGoal";
+import { isLegacyDate } from "@/lib/imports/cutoff";
 
 // Operational sources only. Financial reconciliation must never gate this snapshot.
 const PAGE = 1000;
@@ -48,12 +49,17 @@ export async function loadOperationsData(client: any, from: string, to: string, 
     "factura", "nro_chasis", "responsable", "marca", "problema", "tipo_tiempo", "servicios_cantidad", "servicios_valor",
     "repuesto_valor", "km_cantidad", "kilometro_valor", "terceros_valor", "situacion_os", "situacion_facturacion", "raw_data",
   ] as const satisfies readonly (keyof Tables<"ordenes_servicio_importadas">)[];
+  const snapshotNumbers = async (): Promise<string[]> => {
+    const request = client.rpc("campi_os_snapshot_numeros_v1");
+    const { data, error } = await (signal ? request.abortSignal(signal) : request);
+    if (error) throw error;
+    if (!Array.isArray(data) || data.some(value => typeof value !== "string" || !value))
+      throw new Error("El corte TOTVS de OS no está disponible.");
+    return data;
+  };
   const orders = async () => {
     if (openSnapshot) {
-      const { data: snapshotIds, error } = await client.rpc("campi_os_snapshot_numeros_v1");
-      if (error) throw error;
-      if (!Array.isArray(snapshotIds) || snapshotIds.some(value => typeof value !== "string" || !value))
-        throw new Error("El corte TOTVS de OS no está disponible.");
+      const snapshotIds = await snapshotNumbers();
       const parts = await Promise.all(Array.from({ length: Math.ceil(snapshotIds.length / 200) }, (_, index) =>
         all<OperationsData["ordenesServicio"][number]>(client.from("ordenes_servicio_importadas")
           .select(orderColumns.join(",")).in("os_numero", snapshotIds.slice(index * 200, (index + 1) * 200))
@@ -63,7 +69,15 @@ export async function loadOperationsData(client: any, from: string, to: string, 
     const parts = await Promise.all(["fecha_abierta_os", "fecha_cierre_os"].map(date =>
       all<OperationsData["ordenesServicio"][number]>(client.from("ordenes_servicio_importadas").select(orderColumns.join(",")).gte(date, start).lte(date, `${to}T23:59:59`).order("os_numero"))));
     // The table primary key is the full OS number, including branch prefix and leading zeros.
-    return [...new Map(parts.flat().map(row => [row.os_numero, row])).values()];
+    const rows = [...new Map(parts.flat().map(row => [row.os_numero, row])).values()];
+    // The historical import marker proves provenance, not current backlog membership.
+    const needsConfirmation = (row: OperationsData["ordenesServicio"][number]) =>
+      !/cerrad|anul|cancel/i.test(row.situacion_os ?? "") &&
+      isLegacyDate(row.fecha_abierta_os) && (row.fecha_abierta_os?.slice(0, 10) ?? "") >= from &&
+      Boolean(row.raw_data?.source_os_number);
+    if (!rows.some(needsConfirmation)) return rows;
+    const confirmed = new Set(await snapshotNumbers());
+    return rows.filter(row => !needsConfirmation(row) || confirmed.has(row.os_numero));
   };
   const technicians = async () => {
     const request = client.rpc("servicios_listar_tecnicos_activos");
