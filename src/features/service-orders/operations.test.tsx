@@ -6,6 +6,22 @@ import { useOperationsModel, technicianGoalForRange } from "./useOperationsModel
 afterEach(cleanup);
 const today = new Date("2026-09-25T12:00:00");
 describe("operational extraction", () => {
+  it("excludes old-system open orders from the annual list, while preserving closures and migrated open orders", () => {
+    const data = operationsFixture();
+    data.ordenesServicio = [
+      demoOrder({ os_numero: "legacy-open", situacion_os: "Abierta", fecha_abierta_os: "2026-05-01", fecha_cierre_os: null }),
+      demoOrder({ os_numero: "legacy-closed", situacion_os: "Cerrada", fecha_abierta_os: "2026-05-01", fecha_cierre_os: "2026-06-01" }),
+      demoOrder({ os_numero: "totvs-carried", situacion_os: "Abierta", fecha_abierta_os: "2026-06-18", fecha_cierre_os: null, raw_data: { source_os_number: "00000003" } }),
+      demoOrder({ os_numero: "totvs-open", situacion_os: "Abierta", fecha_abierta_os: "2026-07-01", fecha_cierre_os: null }),
+      demoOrder({ os_numero: "legacy-identified", situacion_os: "Abierta", fecha_abierta_os: "2026-07-01", fecha_cierre_os: null, raw_data: { "Cod. Sucursal": "2" } }),
+    ];
+    const { result, rerender } = renderHook(({ onlyOpen }: { onlyOpen: boolean }) =>
+      useOperationsModel(data, { ...operationsFilters, dateFrom: "2026-01-01", periodMode: "anio",
+        fEstadosOS: onlyOpen ? ["abierta"] : [] }, "trabajos", today), { initialProps: { onlyOpen: false } });
+    expect(result.current.serviciosDashboardData).toMatchObject({ totalOS: 3, abiertas: 2, cerradas: 1 });
+    rerender({ onlyOpen: true });
+    expect(result.current.serviciosDashboardData.ordenes.map(row => row.os).sort()).toEqual(["totvs-carried", "totvs-open"]);
+  });
   it("isolates Panorama closure cohorts without changing the default operational population", () => {
     const data = operationsFixture();
     data.ordenesServicio = [

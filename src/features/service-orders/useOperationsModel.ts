@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import { importedOrderModel } from "./orderMetrics";
+import { importedOrderModel, isOperationalOpenOrder } from "./orderMetrics";
 import { inPanoramaCohort } from "./panoramaCohort";
 import { billingKey, type OrderBilling } from "./billing";
 import { matchesTechnicianStatus, type TechnicianStatus } from "./productivityStatus";
@@ -620,6 +620,8 @@ const serviciosDashboardData = useMemo<ServiciosDashboardData>(() => {
         : estadoNormalizado.includes("CANCEL") || estadoNormalizado.includes("ANUL")
           ? "otra"
           : "abierta";
+      if (estadoGrupo === "abierta" && panoramaCohort !== "open" &&
+        !isOperationalOpenOrder(row.fecha_abierta_os, row.raw_data?.source_os_number, row.raw_data?.["Cod. Sucursal"])) return [];
 
       // Una OS cerrada pertenece operativamente al periodo en que se cerro.
       // Las abiertas siguen siendo una fotografia por fecha de apertura. Este

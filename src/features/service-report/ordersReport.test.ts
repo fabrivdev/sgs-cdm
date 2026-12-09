@@ -8,6 +8,17 @@ const order = (os_numero: string, fecha_abierta_os: string | null, fields: Parti
 });
 
 describe("Informe operativo de órdenes", () => {
+  it("excludes historical open records from the current backlog and preserves dated historical events", () => {
+    const rows = prepareOrderReportRows([
+      order("historica", "2026-06-05"),
+      order("migrada", "2026-06-06", { totvsNumber: "00000310" }),
+      order("vigente", "2026-07-02"),
+      order("cierre-posterior", "2026-06-20", { situacion_os: "Cerrada", fecha_cierre_os: "2026-10-02" }),
+    ]);
+    const result = summarizeOrdersReport(rows, 2026, 9);
+    expect(result.pending.map(row => row.id).sort()).toEqual(["cierre-posterior", "migrada", "vigente"]);
+    expect(result.admissions.map(row => row.id)).toContain("historica");
+  });
   it("separa aperturas, cierres del período, pendientes al corte y cierres sin fecha", () => {
     const rows = prepareOrderReportRows([
       order("01-00000001", "2025-12-10", { situacion_os: "Cerrada", fecha_cierre_os: "2026-01-05" }),

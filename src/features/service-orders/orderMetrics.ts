@@ -1,4 +1,12 @@
 import type { ServicioOSRow } from "@/components/dashboard/types";
+import { isNewSystemDate } from "@/lib/imports/cutoff";
+
+/** An older opening can still be operational if the OS was imported from TOTVS. */
+export function isOperationalOpenOrder(opened: string | null, totvsNumber: unknown, legacyBranch: unknown) {
+  if (typeof totvsNumber === "string" && totvsNumber.trim()) return true;
+  if (legacyBranch != null && String(legacyBranch).trim()) return false;
+  return isNewSystemDate(opened);
+}
 
 /** Read equipment identity from the imported OS, never from the billed product. */
 export function importedOrderModel(raw: Record<string, unknown> | null): string | null {

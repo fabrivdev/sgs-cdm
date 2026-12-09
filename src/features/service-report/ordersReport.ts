@@ -4,7 +4,8 @@ import { canonicalSituacion, canonicalTipoTiempo, marcaDesdeOS } from "@/feature
 import { resolveDashboardServiceOrderBranch } from "@/lib/serviceOrderBranch";
 import { canonicalClientName } from "@/lib/clientIdentity";
 import { SUCURSALES } from "@/lib/constants";
-import { importedOrderModel } from "@/features/service-orders/orderMetrics";
+import { importedOrderModel, isOperationalOpenOrder } from "@/features/service-orders/orderMetrics";
+import { isNewSystemDate } from "@/lib/imports/cutoff";
 import { customerKey, MONTHS, normalizeReportCustomerName, reportChassisKey, TIME_TYPES, type TimeType, yearWindow } from "./model";
 
 const branches = {
@@ -28,6 +29,7 @@ const reportColumns = [
   "canonical_model:raw_data->>canonical_model", "MODELO:raw_data->>MODELO",
   "legacy_model:raw_data->>Modelo", "lower_model:raw_data->>modelo",
   "canonical_group:raw_data->>canonical_group", "observation:raw_data->>canonical_order_observation",
+  "totvsNumber:raw_data->>source_os_number",
 ].join(",");
 type OrderTable = Tables<"ordenes_servicio_importadas">;
 export type OrderReportRow = Pick<OrderTable,
@@ -42,6 +44,7 @@ export type OrderReportRow = Pick<OrderTable,
     lower_model?: string | null;
     canonical_group?: string | null;
     observation?: string | null;
+    totvsNumber?: string | null;
     dolphinBranch?: string | null;
     job?: { sucursal: string | null } | null;
   };
@@ -122,6 +125,7 @@ export function prepareOrderReportRows(rows: OrderReportRow[]) {
     }
     return {
       id: row.os_numero, opened, closed, status, branch, brand: marcaDesdeOS(row.marca),
+      operationalOpen: isOperationalOpenOrder(opened, row.totvsNumber, row.dolphinBranch),
       chassis: reportChassisKey(row.nro_chasis), family: equipmentFamily(row),
       customer: customerKey(normalizeReportCustomerName(owner)), customerName: owner,
       eligibleService: !preparation.test(normalize(row.observation || row.problema || "")),
@@ -154,7 +158,8 @@ const belongsToYear = (day: string | null, year: number) => day?.startsWith(Stri
 
 function priorKnownOpen(row: PreparedOrder, to: string) {
   return row.opened !== null && row.opened <= to
-    && (row.status === "Abierta" || (row.closed !== null && row.closed > to));
+    && ((row.status === "Abierta" && (!isNewSystemDate(to) || row.operationalOpen))
+      || (row.closed !== null && row.closed > to));
 }
 
 function median(sortedDays: number[]) {
