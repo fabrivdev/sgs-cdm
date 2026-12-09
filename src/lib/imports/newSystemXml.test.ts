@@ -154,6 +154,39 @@ describe("importacion XML de ordenes de servicio", () => {
     expect(katuete).toMatchObject({ os_numero: "02-00000021", situacion_os: "Abierta" });
   });
 
+  it("concilia horas de OS, tipo de tiempo y técnico cuando TOTVS mezcla filas individuales y auxiliares", () => {
+    const detail = {
+      ...updatedRow,
+      PRODUCTO: "Servicio de mano de obra",
+      FCHINI: "20261114", FCHFIN: "20261114",
+      HORINI: "0800", HORFIN: "0930", HORASTRA: "1.5",
+      DOCUMENTO: "0010010000100", ITEM: "01", HORASCOB: "1.5",
+      CANTIDAD: "1.5", PRECIO: "50", VALTOT: "75",
+    };
+    const { rows } = mapOrdenesServicioSheet("ordenes.xml", {
+      name: "Ordenes de Servicio", headers: [],
+      rows: [
+        { ...detail, TECNICO: "ME0001 - TECNICO UNO", TECAUX1: "ME0002 - TECNICO DOS" },
+        { ...detail, TECNICO: "ME0002 - TECNICO DOS", HORINI: "08:00", HORFIN: "09:30" },
+        { ...detail, TECNICO: "ME0001 - TECNICO UNO", HORINI: "1000", HORFIN: "1130",
+          TIPTEM: "CS - CLIENTE SERVICIOS", DOCUMENTO: "0010010000101" },
+      ],
+    });
+    const [order] = aggregateNewSystemServiceOrders(rows.map(mapCanonicalOsToImportRow));
+    expect(order).toMatchObject({
+      servicios_cantidad: 3,
+      raw_data: {
+        totales_por_tipo: { Interno: { horas: 1.5 }, Cliente: { horas: 1.5 } },
+        totales_por_tecnico: {
+          "ME0001 - TECNICO UNO": { horas: 3 },
+          "ME0002 - TECNICO DOS": { horas: 1.5 },
+        },
+        facturas_por_tipo: { Interno: ["0010010000100"], Cliente: ["0010010000101"] },
+      },
+    });
+    expect((order.raw_data as { canonical_labor_rates: unknown[] }).canonical_labor_rates).toHaveLength(2);
+  });
+
   it("avisa cuando el reporte actualizado omite la columna de tipo de tiempo", () => {
     const { TIPTEM: _timeType, ...withoutTimeType } = updatedRow;
     expect(() => mapOrdenesServicioSheet("ordenes.xml", {

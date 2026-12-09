@@ -157,13 +157,15 @@ function isCommissionParticipantLine(row: CanonicalServiceOrderRow) {
 }
 
 function timeBlockKey(row: CanonicalServiceOrderRow) {
-  return [
+  const clock = [
     row.raw.canonical_start_date,
     normalizeCommissionTime(row.raw.canonical_start_time),
     row.raw.canonical_end_date,
     normalizeCommissionTime(row.raw.canonical_end_time),
-    commissionTimeType(row.timeType),
-  ].map((value) => String(value ?? "").trim().toUpperCase()).join("|");
+  ].map((value) => String(value ?? "").trim().toUpperCase());
+  return clock.every(Boolean)
+    ? [...clock, commissionTimeType(row.timeType)].join("|")
+    : `SIN_RELOJ|${row.rowId}`;
 }
 
 function sourceKey(row: CanonicalServiceOrderRow, technician: string, role: string) {
@@ -200,24 +202,28 @@ export function buildCommissionTimeEntries(
   }
 
   for (const serviceOrderRows of rowsByServiceOrder.values()) {
-    const laborRowsByBlock = new Map<string, CanonicalServiceOrderRow>();
+    const laborRowsByBlock = new Map<string, CanonicalServiceOrderRow[]>();
+    const directTechnicians = new Set<string>();
     for (const row of serviceOrderRows) {
       if (!isLaborTimeLine(row)) continue;
       const blockKey = timeBlockKey(row);
-      if (!laborRowsByBlock.has(blockKey)) laborRowsByBlock.set(blockKey, row);
+      const block = laborRowsByBlock.get(blockKey) ?? [];
+      block.push(row);
+      laborRowsByBlock.set(blockKey, block);
+      for (const source of [row.technician, ...row.auxiliaryTechnicians]) {
+        const name = normalizeTechnicianName(source ?? "");
+        if (name) directTechnicians.add(name);
+      }
     }
-    const laborRows = Array.from(laborRowsByBlock.values());
-
-    // KM y SE identifican participantes, pero no contienen un horario fiable.
-    // Sin al menos una linea MA01 no existe un bloque horario que se pueda heredar.
-    if (!laborRows.length) continue;
+    if (!laborRowsByBlock.size) continue;
 
     type ParticipantOrigin = "MA01" | InheritedParticipantOrigin;
-    const participants = new Map<string, { source: string; origin: ParticipantOrigin }>();
-    const addParticipant = (source: string | null | undefined, origin: ParticipantOrigin) => {
+    type Participant = { source: string; origin: ParticipantOrigin };
+    const inherited = new Map<string, Participant>();
+    const addParticipant = (participants: Map<string, Participant>, source: string | null | undefined, origin: ParticipantOrigin) => {
       const value = String(source ?? "").trim();
       const normalized = normalizeTechnicianName(value);
-      if (!normalized) return;
+      if (!normalized || (origin !== "MA01" && directTechnicians.has(normalized))) return;
       const current = participants.get(normalized);
       if (!current || (current.origin !== "MA01" && origin === "MA01")) {
         participants.set(normalized, { source: value, origin });
@@ -225,12 +231,10 @@ export function buildCommissionTimeEntries(
     };
 
     for (const row of serviceOrderRows) {
-      const origin: ParticipantOrigin | null = isLaborTimeLine(row)
-        ? "MA01"
-        : inheritedParticipantOrigin(row);
+      const origin = inheritedParticipantOrigin(row);
       if (!origin) continue;
-      addParticipant(row.technician, origin);
-      row.auxiliaryTechnicians.forEach((value) => addParticipant(value, origin));
+      addParticipant(inherited, row.technician, origin);
+      row.auxiliaryTechnicians.forEach((value) => addParticipant(inherited, value, origin));
     }
 
     // Los reportes diarios pueden volver a incluir una OS sin repetir todas sus
@@ -240,14 +244,20 @@ export function buildCommissionTimeEntries(
     const serviceOrderNumber = serviceOrderRows[0]?.serviceOrderNumber;
     for (const participant of historicalInheritedParticipants) {
       if (participant.os_numero !== serviceOrderNumber) continue;
-      addParticipant(participant.source, participant.origin);
+      addParticipant(inherited, participant.source, participant.origin);
     }
 
-    const principalName = laborRows
+    const principalName = serviceOrderRows.filter(isLaborTimeLine)
       .map((row) => normalizeTechnicianName(String(row.technician ?? "")))
       .find(Boolean) ?? null;
 
-    for (const row of laborRows) {
+    for (const block of laborRowsByBlock.values()) {
+      const [row] = block;
+      const participants = new Map(inherited);
+      for (const detail of block) {
+        addParticipant(participants, detail.technician, "MA01");
+        detail.auxiliaryTechnicians.forEach(value => addParticipant(participants, value, "MA01"));
+      }
       const startDate = String(row.raw.canonical_start_date ?? "").trim() || null;
       const endDate = String(row.raw.canonical_end_date ?? "").trim() || null;
       const startTime = normalizeCommissionTime(row.raw.canonical_start_time);

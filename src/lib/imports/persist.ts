@@ -18,6 +18,8 @@ import {
   shouldReplaceNewSystemSlice,
 } from "@/lib/imports/cutoff";
 import { roundMoney } from "@/lib/imports/fiscal";
+import { normalizeCommissionTime } from "@/lib/imports/workDuration";
+import { normalizeTechnicianName } from "@/lib/technicianMatching";
 
 type FactLineInsert = Database["public"]["Tables"]["facturacion_lineas_importadas"]["Insert"];
 type ServiceOrderInsert = Database["public"]["Tables"]["ordenes_servicio_importadas"]["Insert"];
@@ -547,13 +549,12 @@ const laborTimeBlockKey = (row: ServiceOrderInsert, index: number) => {
   const raw = (row.raw_data ?? {}) as Record<string, unknown>;
   const clockParts = [
     raw.canonical_start_date,
-    raw.canonical_start_time,
+    normalizeCommissionTime(raw.canonical_start_time),
     raw.canonical_end_date,
-    raw.canonical_end_time,
-    row.tipo_tiempo,
+    normalizeCommissionTime(raw.canonical_end_time),
   ].map((value) => String(value ?? "").trim().toUpperCase());
-  return clockParts.slice(0, 4).some(Boolean)
-    ? clockParts.join("|")
+  return clockParts.every(Boolean)
+    ? [...clockParts, row.tipo_tiempo ?? "Desconocido"].join("|")
     : `SIN_RELOJ|${index}`;
 };
 
@@ -590,7 +591,6 @@ export function aggregateNewSystemServiceOrders(rows: ServiceOrderInsert[]) {
 
     current.km_cantidad = sumImportNumber(current.km_cantidad, row.km_cantidad, 4);
     current.kilometro_valor = sumImportNumber(current.kilometro_valor, row.kilometro_valor);
-    current.servicios_cantidad = sumImportNumber(current.servicios_cantidad, row.servicios_cantidad, 4);
     current.servicios_valor = sumImportNumber(current.servicios_valor, row.servicios_valor);
     current.terceros_valor = sumImportNumber(current.terceros_valor, row.terceros_valor);
     current.repuesto_valor = sumImportNumber(current.repuesto_valor, row.repuesto_valor);
@@ -681,6 +681,7 @@ export function aggregateNewSystemServiceOrders(rows: ServiceOrderInsert[]) {
       const totals = serviceOrderTechnicianTotals(row);
       const totalsWithoutKilometres = {
         ...totals,
+        horas: 0,
         kilometros: 0,
         valor_kilometraje: 0,
       };
@@ -689,21 +690,42 @@ export function aggregateNewSystemServiceOrders(rows: ServiceOrderInsert[]) {
       }
     }
 
-    // Una jornada de la OS representa tiempo transcurrido, no horas sumadas
-    // por persona. Se cuentan una sola vez los bloques MA01 repetidos y todos
-    // los participantes MA01/KM/SE heredan la duracion completa de la OS.
-    const laborBlocks = new Map<string, number>();
+    // La OS y el tipo de tiempo cuentan el bloque una vez. La persona
+    // solamente recibe los bloques en los que figura como técnico o auxiliar.
+    const laborBlocks = new Map<string, { hours: number; timeType: string; crew: Map<string, string> }>();
+    const directTechnicians = new Set<string>();
     sourceRows.forEach((row, index) => {
       if (!isLaborParticipantRow(row)) return;
       const key = laborTimeBlockKey(row, index);
-      if (!laborBlocks.has(key)) laborBlocks.set(key, Number(row.servicios_cantidad ?? 0));
+      const block = laborBlocks.get(key) ?? {
+        hours: Number(row.servicios_cantidad ?? 0),
+        timeType: row.tipo_tiempo ?? "Desconocido",
+        crew: new Map<string, string>(),
+      };
+      for (const source of [cleanTechnician(row.responsable), ...auxiliaryTechniciansForRow(row)]) {
+        const name = normalizeTechnicianName(source);
+        if (!name) continue;
+        directTechnicians.add(name);
+        if (!block.crew.has(name)) block.crew.set(name, source);
+      }
+      laborBlocks.set(key, block);
     });
-    const orderClockHours = Array.from(laborBlocks.values()).reduce(
-      (sum, hours) => sumImportNumber(sum, hours, 4),
-      0,
-    );
+    const totalsByType = current.raw_data.totales_por_tipo as Record<string, ReturnType<typeof serviceOrderTypeTotals>>;
+    Object.values(totalsByType).forEach(totals => { totals.horas = 0; });
+    let orderClockHours = 0;
+    for (const { hours, timeType, crew } of laborBlocks.values()) {
+      orderClockHours = sumImportNumber(orderClockHours, hours, 4);
+      totalsByType[timeType].horas = sumImportNumber(totalsByType[timeType].horas, hours, 4);
+      for (const technician of crew.values()) {
+        const totals = totalsByTechnician[technician];
+        totals.horas = sumImportNumber(totals.horas, hours, 4);
+      }
+    }
     current.servicios_cantidad = orderClockHours;
+    // Se mantiene la inferencia histórica de KM/SE únicamente para quien
+    // carece de evidencia MA01 propia dentro de la OS.
     for (const technician of commissionParticipants) {
+      if (directTechnicians.has(normalizeTechnicianName(technician))) continue;
       const previous = totalsByTechnician[technician] ?? serviceOrderTechnicianTotals({});
       totalsByTechnician[technician] = {
         ...previous,

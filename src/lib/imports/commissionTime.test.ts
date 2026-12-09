@@ -128,6 +128,31 @@ describe("commission entries", () => {
     expect(entry.motivos_validacion).toContain("TECNICO_FUERA_DE_NOMINA_ACTIVA");
   });
 
+  it("combines explicit technicians per block without copying their hours to other shifts", () => {
+    const block = {
+      rowId: "turno-1", serviceOrderNumber: "01-123",
+      technician: "001 - JUAN PEREZ", auxiliaryTechnicians: ["002 - ANA LOPEZ"],
+      productCode: "MA01", productName: "MA01", timeType: "Cliente", serviceHours: 1.5,
+      raw: { canonical_start_date: "2026-11-04", canonical_end_date: "2026-11-04",
+        canonical_start_time: "0800", canonical_end_time: "0930" },
+    } as unknown as CanonicalServiceOrderRow;
+    const entries = buildCommissionTimeEntries([
+      block,
+      { ...block, rowId: "turno-1-ana", technician: "002 - ANA LOPEZ", auxiliaryTechnicians: [],
+        raw: { ...block.raw, canonical_start_time: "08:00" } },
+      { ...block, rowId: "turno-2", auxiliaryTechnicians: [], serviceHours: 2,
+        raw: { ...block.raw, canonical_start_time: "1000", canonical_end_time: "1200" } },
+    ], "import-1", [
+      { id: "profile-1", nombre: "JUAN PEREZ" },
+      { id: "profile-2", nombre: "ANA LOPEZ" },
+    ], [{ os_numero: "01-123", source: "002 - ANA LOPEZ", origin: "KM" }]);
+    expect(entries.map(e => [e.tecnico_nombre, e.hora_inicio, e.horas_validas, e.raw_data.inherited_from_ma01]))
+      .toEqual([
+        ["JUAN PEREZ", "08:00:00", 1.5, false], ["ANA LOPEZ", "08:00:00", 1.5, false],
+        ["JUAN PEREZ", "10:00:00", 2, false],
+      ]);
+  });
+
   it("includes technicians from MA01, KM and SE lines but excludes spare-parts lines", () => {
     const base = {
       sourceServiceOrderNumber: "200",
