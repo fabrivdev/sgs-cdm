@@ -633,7 +633,7 @@ describe("orders workspace", () => {
       "01-00000002": demoBilling({ os: "01-00000002", billedHours: null, missingRates: 1 }),
     };
     setup(); tab("Productividad"); technicianStatus("Todos");
-    const card = screen.getByText("Eficiencia", { selector: ".kpi-item span" }).closest(".kpi-item")!;
+    const card = screen.getByText("Eficiencia", { selector: ".kpi-item span" }).closest<HTMLElement>(".kpi-item")!;
     expect(card).toHaveTextContent("60%");
     fireEvent.click(within(card).getByRole("button", { name: "Parcial · 1 OS sin cálculo" }));
     const detail = within(screen.getByRole("dialog", { name: "Órdenes sin cálculo de eficiencia" }));
