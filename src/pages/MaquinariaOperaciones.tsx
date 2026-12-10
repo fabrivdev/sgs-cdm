@@ -25,7 +25,8 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
-import { FiltersBar, FilterSelect } from "@/components/filters/FiltersBar";
+import { FiltersBar } from "@/components/filters/FiltersBar";
+import { FilterMultiSelect, matchesMulti } from "@/components/filters/FilterMultiSelect";
 import {
   ResponsiveDrawer,
   ResponsiveDrawerBody,
@@ -843,15 +844,15 @@ export default function MaquinariaOperaciones() {
   const queryClient = useQueryClient();
   const importsView = location.pathname === "/parque-importaciones";
   const [search, setSearch] = useState("");
-  const [orderState, setOrderState] = useState<SimpleOrderState | "TODOS">("PENDIENTE");
-  const [marca, setMarca] = useState("TODOS");
-  const [modelo, setModelo] = useState("TODOS");
-  const [tipoMaquina, setTipoMaquina] = useState("TODOS");
-  const [vinculoNp, setVinculoNp] = useState("TODOS");
-  const [condicion, setCondicion] = useState("TODOS");
-  const [llegada, setLlegada] = useState<ArrivalState | "TODOS">("TODOS");
-  const [situacion, setSituacion] = useState("TODOS");
-  const [entrega, setEntrega] = useState<EntregaState | "TODOS">("TODOS");
+  const [orderState, setOrderState] = useState<string[]>(["PENDIENTE"]);
+  const [marca, setMarca] = useState<string[]>([]);
+  const [modelo, setModelo] = useState<string[]>([]);
+  const [tipoMaquina, setTipoMaquina] = useState<string[]>([]);
+  const [vinculoNp, setVinculoNp] = useState<string[]>([]);
+  const [condicion, setCondicion] = useState<string[]>([]);
+  const [llegada, setLlegada] = useState<string[]>([]);
+  const [situacion, setSituacion] = useState<string[]>([]);
+  const [entrega, setEntrega] = useState<string[]>([]);
   const [newOpen, setNewOpen] = useState(false);
   const [editingOperationId, setEditingOperationId] = useState<string | null>(null);
   const [importFormOpen, setImportFormOpen] = useState(false);
@@ -869,14 +870,14 @@ export default function MaquinariaOperaciones() {
   // NP coincida con el filtro operativo que estuviera seleccionado.
   useEffect(() => {
     if (importsView || !requestedOperationId) return;
-    setOrderState("TODOS");
+    setOrderState([]);
     setSearch("");
     setSelected(requestedOperationId);
   }, [importsView, requestedOperationId]);
 
   // Los filtros son independientes por pantalla: cambiar de pestaña no debe
   // arrastrar un filtro que no existe del otro lado.
-  useEffect(() => { setSearch(""); setModelo("TODOS"); setTipoMaquina("TODOS"); setVinculoNp("TODOS"); }, [importsView]);
+  useEffect(() => { setSearch(""); setModelo([]); setTipoMaquina([]); setVinculoNp([]); }, [importsView]);
 
   const operationsQuery = useQuery({
     queryKey: ["machine-operations", importsView ? "imports" : "orders"],
@@ -989,11 +990,15 @@ export default function MaquinariaOperaciones() {
   const normalizedRows = useMemo(() => (operationsQuery.data ?? []).map(row => normalizeOperationModel(row, modelCatalog.data)), [operationsQuery.data, modelCatalog.data]);
   const modeloOptions = useMemo(() => operationModelOptions(normalizedRows, marca, tipoMaquina), [normalizedRows, marca, tipoMaquina]);
   const tipoOptions = useMemo(() => Array.from(new Set(normalizedRows.map(row => row.producto).filter((value): value is string => Boolean(value)))).sort(), [normalizedRows]);
+  const keepCompatibleModels = (brands: string[], types: string[]) => {
+    const allowed = new Set(operationModelOptions(normalizedRows, brands, types));
+    setModelo(current => current.filter(value => allowed.has(value)));
+  };
   const rows = useMemo(() => normalizedRows.filter((row) => {
     if (importsView) {
       const importRow = row as ImportRow;
-      if (llegada !== "TODOS" && arrivalState(importRow) !== llegada) return false;
-      if (situacion !== "TODOS" && importSituationState(importRow) !== situacion) return false;
+      if (!matchesMulti(llegada, arrivalState(importRow))) return false;
+      if (!matchesMulti(situacion, importSituationState(importRow))) return false;
     } else {
       const orderRow = row as OrderRow;
       if (requestedOperationIds && !requestedOperationIds.has(orderRow.operacion_id)) return false;
@@ -1001,12 +1006,12 @@ export default function MaquinariaOperaciones() {
       // Si la fuente canonica no respondio, conservar las filas visibles. El
       // warning y la celda "No disponible" evitan presentar el fallo como un
       // pedido pendiente real.
-      if (orderState !== "TODOS" && billingState && billingState !== orderState) return false;
-      if (condicion !== "TODOS" && orderRow.condicion !== condicion) return false;
+      if (billingState && !matchesMulti(orderState, billingState)) return false;
+      if (!matchesMulti(condicion, orderRow.condicion)) return false;
       const unit = entregaByUnitId?.get(orderRow.id);
-      if (entrega !== "TODOS" && entregaStateFromUnit(unit?.estado, unit?.chasis, orderRow.marca, estadoByOperacionId?.get(orderRow.operacion_id), stockChasisSet, orderRow.es_historico) !== entrega) return false;
+      if (entrega.length && !matchesMulti(entrega, entregaStateFromUnit(unit?.estado, unit?.chasis, orderRow.marca, estadoByOperacionId?.get(orderRow.operacion_id), stockChasisSet, orderRow.es_historico))) return false;
     }
-    if (!matchesOperationFilters(row, { marca, modelo, tipo: tipoMaquina, vinculoNp: importsView ? vinculoNp : "TODOS" })) return false;
+    if (!matchesOperationFilters(row, { marca, modelo, tipo: tipoMaquina, vinculoNp: importsView ? vinculoNp : [] })) return false;
     const q = search.trim().toUpperCase();
     if (!q) return true;
     const common = [row.np_numero, formatNpCode(row.np_numero), row.cliente_nombre, row.marca, row.producto, row.modelo, row.modelo_original, row.chasis];
@@ -1014,10 +1019,12 @@ export default function MaquinariaOperaciones() {
     return [...common, ...importValues].some((v) => String(v ?? "").toUpperCase().includes(q));
   }), [normalizedRows, importsView, search, orderState, marca, modelo, tipoMaquina, vinculoNp, condicion, llegada, situacion, entrega, entregaByUnitId, confirmedBillingUnitIds, estadoByOperacionId, stockChasisSet, requestedOperationIds]);
 
-  const activeCount = (marca !== "TODOS" ? 1 : 0)
-    + (modelo !== "TODOS" ? 1 : 0) + (tipoMaquina !== "TODOS" ? 1 : 0)
-    + (importsView ? (vinculoNp !== "TODOS" ? 1 : 0) + (llegada !== "TODOS" ? 1 : 0) + (situacion !== "TODOS" ? 1 : 0) : (condicion !== "TODOS" ? 1 : 0) + (entrega !== "TODOS" ? 1 : 0));
-  const clearFilters = () => { setMarca("TODOS"); setModelo("TODOS"); setTipoMaquina("TODOS"); setVinculoNp("TODOS"); setCondicion("TODOS"); setLlegada("TODOS"); setSituacion("TODOS"); setEntrega("TODOS"); };
+  const activeCount = [marca, modelo, tipoMaquina, ...(importsView ? [vinculoNp, llegada, situacion] : [orderState, condicion, entrega])]
+    .filter(values => values.length > 0).length;
+  const clearFilters = () => {
+    setMarca([]); setModelo([]); setTipoMaquina([]); setVinculoNp([]);
+    setCondicion([]); setLlegada([]); setSituacion([]); setEntrega([]); setOrderState([]);
+  };
 
   const orderTotals = useMemo(() => {
     const orderRows = rows as OrderRow[];
@@ -1117,37 +1124,34 @@ export default function MaquinariaOperaciones() {
       onClear={clearFilters}
       meta={`${rows.length} ${importsView ? "importaciones" : "líneas"}`}
       expanded={<>
-        <FilterSelect label="Modelo" value={modelo} onChange={setModelo} placeholder="Modelo" width="w-full" options={[{ value: "TODOS", label: "Todos" }, ...modeloOptions.map(value => ({ value, label: value }))]} />
-        {importsView && <FilterSelect label="Vínculo con NP" value={vinculoNp} onChange={setVinculoNp} placeholder="Vínculo con NP" width="w-full" options={[{ value: "TODOS", label: "Todos" }, { value: "VINCULADA", label: "Con NP vinculada" }, { value: "SIN_NP", label: "Sin NP vinculada" }]} />}
+        <FilterMultiSelect label="Modelo" values={modelo} onChange={setModelo} width="w-full" options={modeloOptions.map(value => ({ value, label: value }))} />
+        {importsView && <FilterMultiSelect label="Vínculo con NP" values={vinculoNp} onChange={setVinculoNp} width="w-full" options={[{ value: "VINCULADA", label: "Con NP vinculada" }, { value: "SIN_NP", label: "Sin NP vinculada" }]} />}
         {!importsView && (
-          <FilterSelect label="Condición" value={condicion} onChange={setCondicion} placeholder="Condición" width="w-full" options={[{ value: "TODOS", label: "Todas" }, ...Object.entries(CONDITION_LABEL).map(([value, label]) => ({ value, label }))]} />
+          <FilterMultiSelect label="Condición" values={condicion} onChange={setCondicion} placeholder="Todas" width="w-full" options={Object.entries(CONDITION_LABEL).map(([value, label]) => ({ value, label }))} />
         )}
       </>}
     >
       {!importsView && (
-        <FilterSelect
+        <FilterMultiSelect
           label="Facturación"
-          value={orderState}
-          onChange={(v) => setOrderState(v as SimpleOrderState | "TODOS")}
-          placeholder="Facturación"
+          values={orderState}
+          onChange={setOrderState}
           width="w-[150px]"
           options={[
             { value: "PENDIENTE", label: "Pendientes" },
             { value: "COMPLETADO", label: "Facturados" },
             { value: "CANCELADA", label: "Canceladas" },
-            { value: "TODOS", label: "Todos" },
           ]}
         />
       )}
       {!importsView && (
-        <FilterSelect
+        <FilterMultiSelect
           label="Entrega"
-          value={entrega}
-          onChange={(v) => setEntrega(v as EntregaState | "TODOS")}
-          placeholder="Entrega"
+          values={entrega}
+          onChange={setEntrega}
+          placeholder="Todas"
           width="w-[130px]"
           options={[
-            { value: "TODOS", label: "Todas" },
             { value: "EN_STOCK", label: "En stock" },
             { value: "NO_DISPONIBLE", label: "No disponible" },
             { value: "ENTREGADO", label: "Entregado" },
@@ -1155,27 +1159,27 @@ export default function MaquinariaOperaciones() {
         />
       )}
       {importsView && (
-        <FilterSelect
+        <FilterMultiSelect
           label="Llegada"
-          value={llegada}
-          onChange={(v) => setLlegada(v as ArrivalState | "TODOS")}
-          placeholder="Llegada"
+          values={llegada}
+          onChange={setLlegada}
+          placeholder="Todas"
           width="w-[150px]"
-          options={[{ value: "TODOS", label: "Todas" }, ...Object.entries(ARRIVAL_LABEL).map(([value, label]) => ({ value, label }))]}
+          options={Object.entries(ARRIVAL_LABEL).map(([value, label]) => ({ value, label }))}
         />
       )}
       {importsView && (
-        <FilterSelect
+        <FilterMultiSelect
           label="Situación"
-          value={situacion}
+          values={situacion}
           onChange={setSituacion}
-          placeholder="Situación"
+          placeholder="Todas"
           width="w-[150px]"
-          options={[{ value: "TODOS", label: "Todas" }, ...Object.entries(IMPORT_SITUATION_LABELS).map(([value, label]) => ({ value, label }))]}
+          options={Object.entries(IMPORT_SITUATION_LABELS).map(([value, label]) => ({ value, label }))}
         />
       )}
-      <FilterSelect label="Marca" value={marca} onChange={(value) => { setMarca(value); setModelo("TODOS"); }} placeholder="Marca" width="w-[130px]" options={[{ value: "TODOS", label: "Todas" }, ...marcaOptions.map((value) => ({ value, label: value }))]} />
-      <FilterSelect label="Tipo de máquina" value={tipoMaquina} onChange={(value) => { setTipoMaquina(value); setModelo("TODOS"); }} placeholder="Tipo de máquina" width="w-[170px]" options={[{ value: "TODOS", label: "Todos" }, ...tipoOptions.map(value => ({ value, label: value }))]} />
+      <FilterMultiSelect label="Marca" values={marca} onChange={values => { setMarca(values); keepCompatibleModels(values, tipoMaquina); }} placeholder="Todas" width="w-[130px]" options={marcaOptions.map(value => ({ value, label: value }))} />
+      <FilterMultiSelect label="Tipo de máquina" values={tipoMaquina} onChange={values => { setTipoMaquina(values); keepCompatibleModels(marca, values); }} width="w-[170px]" options={tipoOptions.map(value => ({ value, label: value }))} />
     </FiltersBar>
     <Panel className="p-0">
       {operationsQuery.isError ? <div className="p-8 text-center text-[12px] text-destructive">Aplicá la migración SQL de operaciones para habilitar esta sección.</div> :

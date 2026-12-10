@@ -7,7 +7,7 @@ const catalog: MachineCatalog = {
   models: [{ id: "14", nombre: "MAESTRO CF 14.50", marca_nombre: "HORSCH", subgrupo: "SEMBRADORAS", activo: true }],
 };
 const row = { marca: "HORSCH", modelo: "MAESTRO CF 14.50", producto: "SEMBRADORAS", modelo_original: "MAESTRO 14 CF E50", linea_id: "np-line", estado: "DISPONIBLE", cantidad: 3 };
-const all = { marca: "TODOS", modelo: "TODOS", tipo: "TODOS", vinculoNp: "TODOS" };
+const all = { marca: [], modelo: [], tipo: [], vinculoNp: [] };
 
 describe("operation model display and filters", () => {
   it("keeps the imported original while displaying the linked NP model", () => {
@@ -24,17 +24,17 @@ describe("operation model display and filters", () => {
   });
   it("builds unique model options from displayed models constrained by brand and type", () => {
     const rows = [row, row, { ...row, marca: "CLAAS", modelo: "LEXION", producto: "COSECHADORAS" }, { ...row, modelo: null }];
-    expect(operationModelOptions(rows, "HORSCH", "SEMBRADORAS")).toEqual([row.modelo]);
-    expect(operationModelOptions(rows, "TODOS", "TODOS")).toEqual(["LEXION", row.modelo]);
+    expect(operationModelOptions(rows, ["HORSCH", "CLAAS"], ["SEMBRADORAS"])).toEqual([row.modelo]);
+    expect(operationModelOptions(rows, [], [])).toEqual(["LEXION", row.modelo]);
   });
   it("combines model, brand, type and actual NP linkage", () => {
-    expect(matchesOperationFilters(row, { ...all, modelo: row.modelo, tipo: row.producto, vinculoNp: "VINCULADA" })).toBe(true);
-    expect(matchesOperationFilters(row, { ...all, modelo: "LEXION" })).toBe(false);
-    expect(matchesOperationFilters(row, { ...all, marca: "CLAAS" })).toBe(false);
-    expect(matchesOperationFilters(row, { ...all, tipo: "SUELO" })).toBe(false);
-    expect(matchesOperationFilters(row, { ...all, vinculoNp: "SIN_NP" })).toBe(false);
-    expect(matchesOperationFilters({ ...row, linea_id: null }, { ...all, vinculoNp: "SIN_NP" })).toBe(true);
-    expect(matchesOperationFilters({ ...row, linea_id: null }, { ...all, vinculoNp: "VINCULADA" })).toBe(false);
+    expect(matchesOperationFilters(row, { ...all, marca: ["CLAAS", "HORSCH"], modelo: ["LEXION", row.modelo], tipo: [row.producto], vinculoNp: ["VINCULADA"] })).toBe(true);
+    expect(matchesOperationFilters(row, { ...all, modelo: ["LEXION"] })).toBe(false);
+    expect(matchesOperationFilters(row, { ...all, marca: ["CLAAS"] })).toBe(false);
+    expect(matchesOperationFilters(row, { ...all, tipo: ["SUELO"] })).toBe(false);
+    expect(matchesOperationFilters(row, { ...all, vinculoNp: ["SIN_NP"] })).toBe(false);
+    expect(matchesOperationFilters({ ...row, linea_id: null }, { ...all, vinculoNp: ["SIN_NP"] })).toBe(true);
+    expect(matchesOperationFilters({ ...row, linea_id: null }, { ...all, vinculoNp: ["VINCULADA"] })).toBe(false);
     expect(matchesOperationFilters(row, all)).toBe(true);
   });
 });

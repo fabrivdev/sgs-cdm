@@ -1,8 +1,5 @@
-import { ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Button } from "@/components/ui/button";
-import { ChevronDown, X } from "lucide-react";
+import { Check, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { filterLabel as labelCls } from "@/lib/ui-classes";
 
@@ -56,6 +53,7 @@ export function FilterMultiSelect({
         <PopoverTrigger asChild>
           <button
             type="button"
+            aria-label={label ? `${label}: ${display}` : undefined}
             className={cn(
               "flex h-8 w-full items-center justify-between gap-1 rounded-md border bg-background px-2.5 text-[12px]",
               "hover:bg-accent focus:outline-none focus:ring-1 focus:ring-ring",
@@ -74,7 +72,7 @@ export function FilterMultiSelect({
               onClick={() => onChange([])}
               className="text-[11px] text-muted-foreground hover:text-foreground"
             >
-              Todos
+              {placeholder}
             </button>
             {values.length > 0 && (
               <button
@@ -94,10 +92,14 @@ export function FilterMultiSelect({
                 <button
                   key={opt.value}
                   type="button"
+                  role="checkbox"
+                  aria-checked={checked}
                   onClick={() => toggle(opt.value)}
                   className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:bg-accent"
                 >
-                  <Checkbox checked={checked} className="pointer-events-none" />
+                  <span aria-hidden="true" className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-primary", checked && "bg-primary text-primary-foreground")}>
+                    {checked && <Check className="h-3.5 w-3.5" />}
+                  </span>
                   <span className="truncate">{opt.label}</span>
                 </button>
               );

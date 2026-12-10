@@ -136,6 +136,12 @@ describe("Parque and imports compact lists",()=>{
     expect(mocks.rpc).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("No disponible")).not.toBeInTheDocument();
     expect(within(table).getAllByRole("row")).toHaveLength(1); // El filtro Pendientes vuelve a excluir la unidad facturada.
+    fireEvent.click(screen.getByRole("button",{name:"Facturación: Pendientes"}));
+    fireEvent.click(await screen.findByRole("checkbox",{name:"Facturados"}));
+    expect(screen.getByRole("checkbox",{name:"Pendientes"})).toBeChecked();
+    expect(screen.getByRole("checkbox",{name:"Facturados"})).toBeChecked();
+    fireEvent.keyDown(screen.getByRole("checkbox",{name:"Facturados"}),{key:"Escape"});
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
   });
   it("stock keeps centered fractions, full hover and duplicate warnings",async()=>{
     setup(<StockMaquinasTab/>);await screen.findAllByRole("button",{name:`Detalle ${machine.modelo_tipo}`});
@@ -272,5 +278,29 @@ describe("Parque and imports compact lists",()=>{
     expect(screen.getByRole("button",{name:/Ordenar Unidad:/}).closest("th")).toHaveClass("text-center");
     const sort=screen.getByRole("button",{name:/Ordenar OC:/});fireEvent.click(sort);fireEvent.click(sort);expect(sort.closest("th")).toHaveAttribute("aria-sort","descending");
     await exportTable("Exportar Importaciones");const rows=mocks.sheet.mock.calls[0][0];expect(rows).toHaveLength(3);expect(rows[1][1]).toBe("000111");expect(rows[1][5]).toBe("1/3");expect(rows[1][6]).toBeInstanceOf(Date);expect(rows[1][9]).toBe("Completado");expect(rows[1][10]).toBe("Reservado");expect(rows[1][11]).toBe(machine.serie);
+  });
+  it("selects multiple import arrivals together, intersects conditions and exports those rows", async()=>{
+    mocks.tables.maquinaria_importacion_unidades_operativas.push(
+      {...imported,id:"I3",llave_interna:"CLA119-1",ata:null,chasis:null,stock_fisico_confirmado:false,estado_fuente:"EN_TRANSITO",estado_disponibilidad:"SIN_CHASIS"},
+      {...imported,id:"I4",llave_interna:"HOR115-1",marca:"HORSCH",ata:null,chasis:null,stock_fisico_confirmado:false,estado_fuente:"PLANIFICADA",estado_disponibilidad:"SIN_CHASIS"},
+    );
+    setup(<MaquinariaOperaciones/>,"/parque-importaciones");
+    await screen.findByRole("button",{name:"Ver importación CLA111-1"});
+    fireEvent.click(screen.getByRole("button",{name:"Llegada: Todas"}));
+    fireEvent.click(await screen.findByRole("checkbox",{name:"Planificado"}));
+    fireEvent.click(screen.getByRole("checkbox",{name:"En tránsito"}));
+    expect(screen.getByRole("checkbox",{name:"Planificado"})).toBeChecked();
+    expect(screen.getByRole("checkbox",{name:"En tránsito"})).toBeChecked();
+    expect(screen.queryByRole("button",{name:"Ver importación CLA111-1",hidden:true})).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("checkbox",{name:"En tránsito"}),{key:"Escape"});
+    expect(await screen.findByRole("button",{name:"Ver importación HOR115-1"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Marca: Todas"}));
+    fireEvent.click(await screen.findByRole("checkbox",{name:"CLAAS"}));
+    fireEvent.keyDown(screen.getByRole("checkbox",{name:"CLAAS"}),{key:"Escape"});
+    expect(await screen.findByRole("button",{name:"Ver importación CLA119-1"})).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Ver importación HOR115-1"})).not.toBeInTheDocument();
+    await exportTable("Exportar Importaciones");
+    expect(mocks.sheet.mock.calls[0][0]).toHaveLength(2);
+    expect(mocks.sheet.mock.calls[0][0][1][0]).toBe("CLA119-1");
   });
 });
