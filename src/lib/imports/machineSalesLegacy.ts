@@ -123,7 +123,10 @@ export function inferLegacyMachineBrand(groupValue: unknown, descriptionValue: u
 
 export function inferLegacyMachineModel(value: unknown) {
   const source = text(value).toUpperCase();
-  const known = source.match(/\b(TRION\s+\d+|LEXION\s+\d+|JAGUAR\s+\d+|MAESTRO(?:\s+KOMPASS)?\s+(?:\d+\s+CF\s+)?\d+(?:\.\d+)?|DAKAR\s+\d+\s+CF|JOKER\s+\d+\s+RT\+?|ORBIS\s+\d+|CONVIO\s+FLEX\s+\d+|DIRECT\s+DISC\s+\d+)/);
+  const kompass = source.match(/\bMAESTRO\s+[KC]OMPAS+\b(?:\s+(\d{1,2}[.,-]\d{1,2})\b)?/);
+  if (kompass) return kompass[1] ? `MAESTRO KOMPASS ${kompass[1].replace(/[,\-]/, ".")}` : "MAESTRO KOMPASS";
+
+  const known = source.match(/\b(TRION\s+\d+|LEXION\s+\d+|JAGUAR\s+\d+|MAESTRO\s+(?:\d+\s+CF\s+)?\d+(?:\.\d+)?|DAKAR\s+\d+\s+CF|JOKER\s+\d+\s+RT\+?|ORBIS\s+\d+|CONVIO\s+FLEX\s+\d+|DIRECT\s+DISC\s+\d+)/);
   if (known) return known[1].replace(/\s+/g, " ");
   return source
     .replace(/\b(?:CHASS?I?S?|SERIE)\s*:?\s*[A-Z0-9-]+.*$/, "")

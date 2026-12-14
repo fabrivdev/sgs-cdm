@@ -22,6 +22,8 @@ Catálogo común de marca, tipo y modelo para Parque, pedidos e importaciones. M
 
 Fuente: `docs/shared-machine-catalog.md`, `src/pages/ParqueClientes.tsx`, `src/pages/MaquinariaOperaciones.tsx`.
 
+Maestro Kompass de HORSCH conserva una identidad propia. La corrección `20261214150000_reconcile_horsch_kompass_models.sql` usa el detalle de ventas Dolphin y el chasis exacto para conciliar las fichas únicas de Parque que coinciden con el modelo auditado. Lee `COMPASS` como variante ortográfica de `KOMPASS`. Si la descripción confirma Kompass sin configuración, se conserva el nombre sin configuración. Las fichas múltiples o con otro modelo quedan para revisión. La migración también actualiza el modelo derivado en las líneas Dolphin con mención explícita de Kompass. En Ventas, la agrupación por modelo puede cambiar, con los mismos documentos, unidades e importes. Los maestros de pedidos, importaciones y stock requieren evidencia propia porque una línea puede representar varias unidades. Verificación local y aplicación en producción son pasos separados.
+
 ## Facturación por cliente
 
 Parque consolida el resumen y el detalle de facturación de fichas visibles con el mismo RUC completo. En el listado, si hay más de un titular visible para el RUC, se conserva el reparto de origen para evitar duplicar importes y exportaciones. Las consultas del listado recorren todas las páginas, incluso cuando los filtros producen más de 1.000 fichas. La consulta del detalle conserva las exclusiones de facturas y las fechas de corte de cada sistema. La reparación se aplica al mostrar los datos y no cambia los comprobantes ni los propietarios.

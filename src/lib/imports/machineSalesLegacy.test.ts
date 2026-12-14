@@ -34,4 +34,13 @@ describe("historico de ventas de maquinas", () => {
     expect(parsed.vendidas).toBe(1);
     expect(parsed.acreditadas).toBe(1);
   });
+
+  it.each([
+    ["SEED PLANTER MAESTRO COMPASS 18.45 / 24791262", "MAESTRO KOMPASS 18.45"],
+    ["SEED PLANTER MAESTRO KOMPASS 16,45 N°24791444", "MAESTRO KOMPASS 16.45"],
+    ["SEED PLANTER MAESTRO KOMPASS N° 24791372", "MAESTRO KOMPASS"],
+    ["SEED PLANTER MAESTRO KOMPASS 24791372", "MAESTRO KOMPASS"],
+  ])("conserva la variante vendida en %s", (description, expected) => {
+    expect(inferLegacyMachineModel(description)).toBe(expected);
+  });
 });
