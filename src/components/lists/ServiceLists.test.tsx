@@ -18,13 +18,14 @@ vi.mock("@/components/trabajos/NuevoTrabajoDialog",()=>({NuevoTrabajoDialog:()=>
 vi.mock("@/components/trabajos/TrabajoDetalleDrawer",()=>({TrabajoDetalleDrawer:(props:unknown)=>{mocks.work(props);return null;}}));
 vi.mock("@/integrations/supabase/client",()=>({supabase:{from:(table:string)=>{
   const result=()=>({data:mocks.tables[table]??[],error:table===mocks.errorTable?{message:"Fixture read error"}:null});
-  const chain={select:()=>chain,order:()=>chain,eq:()=>chain,not:()=>chain,update:(value:unknown)=>{mocks.update(value);return chain;},range:()=>Promise.resolve(result()),then:(resolve:(value:ReturnType<typeof result>)=>unknown)=>Promise.resolve(result()).then(resolve)};return chain;
+  const chain={select:()=>chain,order:()=>chain,eq:()=>chain,not:()=>chain,update:(value:unknown)=>{mocks.update(value);return chain;},range:(from:number,to:number)=>{const page=result();return Promise.resolve({...page,data:page.data.slice(from,to+1)});},then:(resolve:(value:ReturnType<typeof result>)=>unknown)=>Promise.resolve(result()).then(resolve)};return chain;
 }}}));
 vi.mock("xlsx",()=>({utils:{aoa_to_sheet:mocks.sheet,json_to_sheet:mocks.json,encode_cell:()=>"A1",book_new:()=>({}),book_append_sheet:vi.fn()},writeFile:mocks.write}));
 const client={id:"C1",nombre:"CLIENTE CON NOMBRE EXTENSO",sucursal:"Santa Rita" as const};
 const service={id:"S1",fecha_programada:"2026-09-18",dia_semana:"Viernes",semana:38,tecnico_responsable_id:"T1",auxiliares:["T2"],sucursal:"Santa Rita",cliente_id:"C1",marca:"CLAAS",tipo_trabajo:"Visita de campo",trabajo_descripcion:"DESCRIPCIÓN COMPLETA DEL TRABAJO",estado:"Pendiente",observaciones:null,horas_trabajadas:0,visto_por:["ADMIN"]};
 const order={os_numero:"01-00000001",trabajo_id:"W1",cliente_nombre:client.nombre,fecha_abierta_os:"2026-09-18",fecha_emision_factura:"2026-09-18",factura:"00000123",marca:"CLAAS",nro_chasis:"0000ABC",responsable:"TÉCNICO COMPLETO",cod_mecanico:"MA01",problema:"PROBLEMA COMPLETO",tipo_tiempo:"Cliente",servicios_cantidad:2.5,servicios_valor:null,repuesto_valor:10.55,kilometro_valor:-1.25,terceros_valor:0,situacion_os:"Cerrada",situacion_facturacion:"CRÉDITO 30 DÍAS"};
 beforeEach(()=>{
+  vi.setSystemTime(new Date("2026-09-18T15:00:00Z"));
   viewport.width = 1280;
   vi.clearAllMocks();mocks.can.mockReturnValue(true);mocks.errorTable="";
   vi.stubGlobal("ResizeObserver",class{observe(){}disconnect(){}});
@@ -33,7 +34,7 @@ beforeEach(()=>{
     {id:"J2",servicio_id:"S1",fecha:"2026-09-18",estado:"Completado",horas_trabajadas:0,observaciones:null,tecnico_responsable_id:"T1",auxiliares:[]},
   ],trabajos:[{id:"W1",codigo:"TR0001",os_numero:order.os_numero,sucursal:"Santa Rita",cliente_id:"C1",descripcion_problema:service.trabajo_descripcion,legacy_servicio_id:"S1",prioridad:"media",estado_general:"pendiente"}],ordenes_servicio_importadas:[order]};
 });
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.useRealTimers();});
 const plan=()=>render(<MemoryRouter initialEntries={["/planificador?semana=all"]}><Planificador/></MemoryRouter>);
 const orders=()=>render(<TrabajosOSTab clientes={[client]} profiles={[]}/>);
 const workPage=()=>render(<MemoryRouter initialEntries={["/trabajos"]}><Trabajos/></MemoryRouter>);
@@ -111,7 +112,8 @@ describe("compact operational services lists",()=>{
     expect(filters.getByRole("button", {name:"Semana siguiente"})).toHaveClass("h-11", "w-11");
     fireEvent.click(filters.getByRole("button", {name:"Semana siguiente"}));
     fireEvent.click(filters.getByRole("button", {name:"Aplicar"}));
-    expect(screen.getByText("No hay jornadas con estos filtros.")).toBeInTheDocument();
+    expect(screen.getByText("No hay jornadas programadas para la semana 39.")).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Ver todas las semanas"})).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name:/Más filtros/}));
     filters = within(screen.getByRole("dialog"));
     expect(filters.getByRole("button", {name:"Semana anterior"})).toHaveClass("h-11", "w-11");
@@ -125,6 +127,21 @@ describe("compact operational services lists",()=>{
     expect(screen.queryByText("No hay jornadas con estos filtros.")).not.toBeInTheDocument();
     mocks.errorTable = ""; fireEvent.click(screen.getByRole("button", {name:"Reintentar"}));
     await screen.findByRole("list", {name:"Jornadas del Planificador"});
+  });
+  it("loads current-week services and journeys after the first page and excludes the same ISO week in an older year", async () => {
+    vi.setSystemTime(new Date("2026-12-14T15:00:00Z"));
+    const latest = {...service,id:"WEEK51",semana:51,fecha_programada:"2026-12-14",trabajo_descripcion:"JORNADA DE DICIEMBRE"};
+    const priorYear = {...service,id:"OLD51",semana:51,fecha_programada:"2025-12-15",trabajo_descripcion:"JORNADA DEL AÑO ANTERIOR"};
+    mocks.tables.servicios = [...Array.from({length:999},(_,i)=>({...service,id:"OLD"+i})), priorYear, latest];
+    mocks.tables.servicio_jornadas = [
+      ...Array.from({length:1000},(_,i)=>({...mocks.tables.servicio_jornadas[0],id:"OLDJ"+i,servicio_id:"OLD0"})),
+      {...mocks.tables.servicio_jornadas[0],id:"CURRENTJ",servicio_id:latest.id,fecha:"2026-12-14"},
+    ];
+    render(<MemoryRouter initialEntries={["/planificador"]}><Planificador/></MemoryRouter>);
+    const current = await screen.findByRole("button",{name:"Abrir jornada JORNADA DE DICIEMBRE"});
+    expect(screen.queryByRole("button",{name:"Abrir jornada JORNADA DEL AÑO ANTERIOR"})).not.toBeInTheDocument();
+    fireEvent.click(current);
+    expect(mocks.detail.mock.calls.at(-1)?.[0]).toMatchObject({servicio:{jornada_id:"CURRENTJ"}});
   });
   it("keeps same-day journeys separate and opens their existing detail directly",async()=>{
     plan();await screen.findAllByRole("button",{name:`Abrir jornada ${service.trabajo_descripcion}`});

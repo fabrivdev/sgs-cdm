@@ -79,27 +79,16 @@ const SUCURSAL_ABBR: Record<Sucursal, string> = {
 
 const PAGE = 1000;
 
-async function cargarTodosLosClientes() {
-  let from = 0;
-  const all: Cliente[] = [];
-
-  while (true) {
-    const { data, error } = await supabase
-      .from("clientes")
-      .select("id, nombre, sucursal, cod_entidad, ruc, region, direccion, localidad, correo_principal")
-      .order("nombre", { ascending: true })
-      .range(from, from + PAGE - 1);
-
+async function loadPages<T>(
+  query: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+) {
+  const all: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await query(from, from + PAGE - 1);
     if (error) throw error;
-    if (!data || data.length === 0) break;
-
-    all.push(...((data ?? []) as Cliente[]));
-
-    if (data.length < PAGE) break;
-    from += PAGE;
+    all.push(...(data ?? []));
+    if (!data || data.length < PAGE) return all;
   }
-
-  return all;
 }
 
 export default function Planificador() {
@@ -203,21 +192,13 @@ export default function Planificador() {
     setLoadError(false);
 
     try {
-      const [srvResult, profResult, jorResult, cli, trabsResult] = await Promise.all([
-        supabase.from("servicios").select("*").order("fecha_programada", { ascending: true }),
-        supabase.from("profiles").select("id, nombre, sucursal").order("nombre", { ascending: true }),
-        supabase.from("servicio_jornadas").select("id, servicio_id, fecha, estado, horas_trabajadas, observaciones, tecnico_responsable_id, auxiliares"),
-        cargarTodosLosClientes(),
-        supabase.from("trabajos").select("id, codigo, os_numero, proxima_accion, descripcion_problema, cliente_id, sucursal, marca, tipo_trabajo, estado_general, legacy_servicio_id").order("creado_en", { ascending: false }),
+      const [srv, prof, jor, cli, trabs] = await Promise.all([
+        loadPages((from, to) => supabase.from("servicios").select("*").order("fecha_programada").order("id").range(from, to)),
+        loadPages((from, to) => supabase.from("profiles").select("id, nombre, sucursal").order("nombre").order("id").range(from, to)),
+        loadPages((from, to) => supabase.from("servicio_jornadas").select("id, servicio_id, fecha, estado, horas_trabajadas, observaciones, tecnico_responsable_id, auxiliares").order("id").range(from, to)),
+        loadPages((from, to) => supabase.from("clientes").select("id, nombre, sucursal, cod_entidad, ruc, region, direccion, localidad, correo_principal").order("nombre").order("id").range(from, to)),
+        loadPages((from, to) => supabase.from("trabajos").select("id, codigo, os_numero, proxima_accion, descripcion_problema, cliente_id, sucursal, marca, tipo_trabajo, estado_general, legacy_servicio_id").order("creado_en", { ascending: false }).order("id").range(from, to)),
       ]);
-
-      for (const result of [srvResult, profResult, jorResult, trabsResult]) {
-        if (result.error) throw result.error;
-      }
-      const { data: srv } = srvResult;
-      const { data: prof } = profResult;
-      const { data: jor } = jorResult;
-      const { data: trabs } = trabsResult;
 
       const trabajosRaw = (trabs ?? []) as any[];
       const trabajoPorServicio = new Map<string, any>();
@@ -289,7 +270,7 @@ export default function Planificador() {
 
       setServicios(expandidos);
       setProfiles((prof ?? []) as Profile[]);
-      setClientes(cli);
+      setClientes(cli as Cliente[]);
       const jornadasPorServicio = new Map<string, Array<{ fecha: string; estado: Estado }>>();
       for (const j of jornadas) {
         const list = jornadasPorServicio.get(j.servicio_id) ?? [];
@@ -352,10 +333,16 @@ export default function Planificador() {
     setFSemana(String(next));
   };
 
+  const weekServices = useMemo(() => {
+    const { fecha_desde: from, fecha_hasta: to } = assistantWeekRange;
+    return from && to
+      ? servicios.filter(s => s.fecha_programada >= from && s.fecha_programada <= to)
+      : servicios;
+  }, [servicios, assistantWeekRange]);
+
   const filtered = useMemo(() => {
     const q = fCliente.trim().toLowerCase();
-    return servicios.filter((s) => {
-      if (fSemana !== "all" && s.semana !== Number(fSemana)) return false;
+    return weekServices.filter((s) => {
       if (fSemana === "all" && panoramaRange && (s.fecha_programada < panoramaRange.from || s.fecha_programada > panoramaRange.to)) return false;
       if (!matchesMulti(fSucursales, s.sucursal)) return false;
       if (fTecnicos.length > 0 && !fTecnicos.some((id) => s.tecnico_responsable_id === id || s.auxiliares.includes(id))) return false;
@@ -384,7 +371,7 @@ export default function Planificador() {
       }
       return true;
     });
-  }, [servicios, fSemana, panoramaRange, fSucursales, fTecnicos, fMarcas, fEstados, fDatos, fVencidas, fCliente, cliById, refByServicio]);
+  }, [weekServices, fSemana, panoramaRange, fSucursales, fTecnicos, fMarcas, fEstados, fDatos, fVencidas, fCliente, cliById, refByServicio]);
 
   const displayedSource = useMemo(() => {
     if (!soloPrincipalesSemana || fSemana === "all") return filtered;
@@ -596,7 +583,9 @@ export default function Planificador() {
 
   const listStatus = loading ? "Cargando…" : loadError
     ? <span role="alert" className="text-destructive">No se pudieron cargar las jornadas. <Button variant="outline" size="sm" onClick={load}>Reintentar</Button></span>
-    : !displayed.length ? "No hay jornadas con estos filtros." : undefined;
+    : !displayed.length ? (fSemana !== "all" && !weekServices.length
+      ? <span>No hay jornadas programadas para la semana {fSemana}. <Button variant="outline" size="sm" onClick={() => setFSemana("all")}>Ver todas las semanas</Button></span>
+      : "No hay jornadas con estos filtros.") : undefined;
   const journeyClass = (s: Servicio) => cn(rowClassByEstado(s.estado), user && !s.visto_por.includes(user.id) && (s.tecnico_responsable_id === user.id || s.auxiliares.includes(user.id)) && "ring-2 ring-inset ring-primary/40");
 
   return (

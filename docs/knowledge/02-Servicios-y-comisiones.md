@@ -1,5 +1,7 @@
 # Servicios y comisiones
 
+Planificador carga servicios, jornadas, fichas y trabajos por páginas con orden estable. El filtro de semana usa las fechas del año ISO de la agenda y distingue entre una semana sin jornadas, filtros sin coincidencias y errores de lectura. Fuente: `src/pages/Planificador.tsx` y `ServiceLists.test.tsx`.
+
 ## Informe
 
 `/servicios/informe` reúne Servicios, Órdenes, Atención, Oportunidades, Clientes y Resultado. Usa el acceso gerencial de Órdenes de servicio. La pestaña financiera requiere el permiso de Ventas de Servicios. Cobertura consulta el parque activo según los permisos de Parque y Repuestos.
