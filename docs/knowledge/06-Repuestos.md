@@ -1,5 +1,7 @@
 # Repuestos
 
+Kardex analítico conserva un movimiento por `TABLA + RECNO` cuando se repiten sus campos normalizados dentro del mismo XML o entre archivos. La vista previa y la bitácora distinguen las copias dentro de cada archivo de los solapamientos entre archivos. Si difieren cantidades, costos u otros campos del movimiento, la validación detiene la carga e indica el campo y las filas en conflicto. La identidad persistida y el versionado SQL se conservan.
+
 ## Histórico por cliente y repuesto
 
 19/11/2026: Comparar hasta admite fechas hasta el 31 de diciembre del año actual, aunque todavía no haya ventas para esas fechas. Conserva hoy como valor inicial y compara el mismo día/mes en los tres años; seleccionar 31/12 incluye completos los años anteriores sin proyectar ventas futuras. La validación se aplica tanto en el calendario como en repuestos_historico_v2. Marca reutiliza FilterSelect con Todas, CLAAS, HORSCH y Otros, y filtra los movimientos normalizados de ventas antes de agrupar clientes/repuestos y calcular los indicadores. La marca forma parte de la caché, el reinicio y los datos exportados; Sucursal se mantiene combinable. La migración 20261119110000_parts_history_full_year_brand.sql debe aplicarse manualmente; conserva la RPC anterior como delegación sin filtro de marca, con los mismos permisos. Pruebas locales de corte anual, marcas, sucursal, notas de crédito, compatibilidad y acceso; prueba de interfaz para calendario, cambio de vista y limpieza. No acredita SQL aplicado ni despliegue Lovable.

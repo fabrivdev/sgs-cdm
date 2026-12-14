@@ -57,9 +57,7 @@ export function mapKardexSheet(sourceFileName: string, sheet: SpreadsheetXmlShee
     throw new Error(`Kardex: faltan columnas requeridas: ${missing.join(", ")}.`);
   }
 
-  const seen = new Set<string>();
-  let duplicateKeys = 0;
-  const rows = sheet.rows.map((raw, index): CanonicalKardexRow => {
+  const mappedRows = sheet.rows.map((raw, index): CanonicalKardexRow => {
     const sourceRow = index + 2;
     const sourceTable = text(raw, "TABLA").toUpperCase();
     const sourceRecno = text(raw, "RECNO");
@@ -88,9 +86,6 @@ export function mapKardexSheet(sourceFileName: string, sheet: SpreadsheetXmlShee
     }
 
     const rowId = `${sourceTable}:${sourceRecno}`;
-    if (seen.has(rowId)) duplicateKeys += 1;
-    seen.add(rowId);
-
     const numericValues = [
       requiredNumber(raw, "CANTIDAD", sourceRow),
       requiredNumber(raw, "C_U_G", sourceRow),
@@ -155,10 +150,7 @@ export function mapKardexSheet(sourceFileName: string, sheet: SpreadsheetXmlShee
     };
   });
 
-  if (duplicateKeys) {
-    throw new Error(`Kardex: ${duplicateKeys} clave(s) TABLA + RECNO repetida(s) dentro de ${sourceFileName}.`);
-  }
-
+  const { rows, duplicatesSkipped } = mergeKardexRows(mappedRows);
   const dates = rows.map((row) => row.movementDate).sort();
   return {
     sourceSystem: "totvs_kardex_analitico",
@@ -173,7 +165,7 @@ export function mapKardexSheet(sourceFileName: string, sheet: SpreadsheetXmlShee
       branches: new Set(rows.map((row) => row.branch)).size,
       warehouses: new Set(rows.map((row) => row.warehouse)).size,
       currencyCodes: [...new Set(rows.map((row) => row.currencyCode))].sort(),
-      duplicateKeys,
+      duplicateKeys: duplicatesSkipped,
     },
   };
 }
@@ -236,7 +228,7 @@ export function mergeKardexRows(rows: CanonicalKardexRow[]): KardexMergeResult {
   }
   if (conflictCount) {
     throw new Error(
-      `Kardex: ${conflictCount.toLocaleString("es-PY")} claves TABLA + RECNO tienen versiones contradictorias: ${costOnlyConflictCount.toLocaleString("es-PY")} cambian solo costos y ${nonMonetaryConflictCount.toLocaleString("es-PY")} cambian campos no monetarios. No se import\u00f3 ninguna para evitar elegir un archivo arbitrariamente. ${conflictExamples.join("; ")}.`,
+      `Kardex: ${conflictCount.toLocaleString("es-PY")} claves TABLA + RECNO tienen versiones contradictorias: ${costOnlyConflictCount.toLocaleString("es-PY")} cambian solo costos y ${nonMonetaryConflictCount.toLocaleString("es-PY")} cambian campos no monetarios. No se import\u00f3 ninguna para evitar elegir una versi\u00f3n arbitrariamente. ${conflictExamples.join("; ")}.`,
     );
   }
   return { rows: [...merged.values()], duplicatesSkipped };

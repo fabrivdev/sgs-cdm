@@ -55,8 +55,15 @@ describe("Kardex anal\u00edtico TOTVS", () => {
     expect(result.diagnostics).toMatchObject({ rows: 1, from: "2026-08-25", to: "2026-08-25", duplicateKeys: 0 });
   });
 
-  it("rechaza una clave TABLA + RECNO repetida dentro del archivo", () => {
-    expect(() => mapKardexSheet("duplicado.xml", sheet([baseRow, { ...baseRow }]))).toThrow(/TABLA \+ RECNO repetida/);
+  it("conserva una sola fila cuando el mismo movimiento se repite dentro del archivo", () => {
+    const result = mapKardexSheet("duplicado.xml", sheet([baseRow, { ...baseRow }, { ...baseRow, RECNO: "98766" }]));
+    expect(result.rows.map(row => row.sourceRow)).toEqual([2, 4]);
+    expect(result.diagnostics).toMatchObject({ rows: 2, duplicateKeys: 1 });
+  });
+
+  it("bloquea una clave repetida dentro del archivo cuando cambia el costo", () => {
+    expect(() => mapKardexSheet("conflicto.xml", sheet([baseRow, { ...baseRow, C_U_G: "100001" }])))
+      .toThrow(/versiones contradictorias.*costo unitario Gs.*fila 2.*fila 3/);
   });
 
   it("deduplica archivos solapados pero bloquea una reescritura contradictoria", () => {

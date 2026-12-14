@@ -433,6 +433,7 @@ export function ImportarTotvsTab({ onChanged }: { onChanged: () => void }) {
       const pedidos: CanonicalPedidoCompraRow[] = [];
       const solicitudes: CanonicalSolicitudCompraRow[] = [];
       const kardexUnmerged: CanonicalKardexRow[] = [];
+      let kardexDuplicatesInFiles = 0;
       const dispatchUnmerged: CanonicalImportDispatchRow[] = [];
       const salesOrdersUnmerged: CanonicalSalesOrderRow[] = [];
       const syntheticKardexUnmerged: CanonicalSyntheticKardexRow[] = [];
@@ -487,7 +488,9 @@ export function ImportarTotvsTab({ onChanged }: { onChanged: () => void }) {
           } else if (kind === "clientes") {
             clientesTodos = mapClienteSheet(file.name, sheet).rows;
           } else if (kind === "kardex") {
-            kardexUnmerged.push(...mapKardexSheet(file.name, sheet).rows);
+            const kardex = mapKardexSheet(file.name, sheet);
+            kardexUnmerged.push(...kardex.rows);
+            kardexDuplicatesInFiles += kardex.diagnostics.duplicateKeys;
           } else if (kind === "despacho") {
             dispatchUnmerged.push(...mapImportDispatchSheet(file.name, sheet).rows);
           } else if (kind === "pedidos_venta") {
@@ -515,7 +518,7 @@ export function ImportarTotvsTab({ onChanged }: { onChanged: () => void }) {
         branches: new Set(kardexMerged.rows.map((row) => row.branch)).size,
         warehouses: new Set(kardexMerged.rows.map((row) => row.warehouse)).size,
         currencyCodes: [...new Set(kardexMerged.rows.map((row) => row.currencyCode))].sort(),
-        duplicateKeys: 0,
+        duplicateKeys: kardexDuplicatesInFiles,
       } : null;
       const dispatchMerged = mergeImportDispatchRows(dispatchUnmerged);
       const dispatchDates = dispatchMerged.rows.map((row) => row.processDate).sort();
@@ -965,13 +968,14 @@ export function ImportarTotvsTab({ onChanged }: { onChanged: () => void }) {
           tipo: "parque",
           total_filas: kardexRows.length,
           insertados: kardexInsertadas + kardexActualizadas,
-          duplicados: kardexSinCambios + preview.kardexDuplicatesSkipped,
+          duplicados: kardexSinCambios + preview.kardexDuplicatesSkipped + (preview.kardexDiagnostics?.duplicateKeys ?? 0),
           archivo_nombre: usableFiles.filter((d) => d.kind === "kardex").map((d) => d.file.name).join(", "),
           metadata: {
             fuente: "totvs_kardex_analitico",
             filas_insertadas: kardexInsertadas,
             filas_actualizadas: kardexActualizadas,
             filas_sin_cambios: kardexSinCambios,
+            duplicados_dentro_de_archivos: preview.kardexDiagnostics?.duplicateKeys ?? 0,
             duplicados_entre_archivos: preview.kardexDuplicatesSkipped,
             fecha_desde: preview.kardexDiagnostics?.from,
             fecha_hasta: preview.kardexDiagnostics?.to,
@@ -1504,6 +1508,7 @@ export function ImportarTotvsTab({ onChanged }: { onChanged: () => void }) {
             {preview.kardexDiagnostics && (
               <p className="text-[11px] text-muted-foreground">
                 Kardex: {preview.kardexDiagnostics.from} a {preview.kardexDiagnostics.to}, {preview.kardexDiagnostics.branches} filiales, {preview.kardexDiagnostics.warehouses} depósitos. Códigos de moneda conservados sin reinterpretar: {preview.kardexDiagnostics.currencyCodes.join(", ") || "ninguno"}.
+                {preview.kardexDiagnostics.duplicateKeys ? ` Se omitirán ${preview.kardexDiagnostics.duplicateKeys} copias idénticas dentro de los archivos.` : ""}
                 {preview.kardexDuplicatesSkipped ? ` ${preview.kardexDuplicatesSkipped} filas id\u00e9nticas solapadas entre archivos se omitir\u00e1n.` : ""}
               </p>
             )}
