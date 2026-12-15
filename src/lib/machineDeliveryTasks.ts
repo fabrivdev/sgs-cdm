@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
-export type DeliveryTaskState = "EN_GESTION" | "CUBIERTO" | "RESUELTO";
+export type DeliveryTaskState = "SIN_INICIAR" | "EN_GESTION" | "CUBIERTO" | "RESUELTO";
 export const deliveryTaskTypes = {
   SERVICIOS: "Servicios / Taller", REPUESTOS: "Repuestos / Compras",
   ADMINISTRACION: "Documentación y administración", LOGISTICA: "Logística", OTROS: "Otros",
@@ -88,5 +88,5 @@ export function deliveryTaskDate(date: string) {
 }
 
 export const deliveryTaskStateLabel: Record<DeliveryTaskState, string> = {
-  EN_GESTION: "En gestión", CUBIERTO: "Encaminado", RESUELTO: "Resuelto",
+  SIN_INICIAR: "Sin iniciar", EN_GESTION: "En gestión", CUBIERTO: "Encaminado", RESUELTO: "Resuelto",
 };

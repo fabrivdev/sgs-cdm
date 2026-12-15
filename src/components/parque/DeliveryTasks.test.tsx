@@ -66,3 +66,17 @@ it("muestra el requisito pendiente en la vista personal y limita la edición a l
   expect(within(editor).getByRole("combobox", { name: "Responsable" })).toBeDisabled();
   expect(rpc).toHaveBeenCalledWith("maquinaria_listar_pendientes_entrega_v2", expect.objectContaining({ p_personales: true }));
 });
+
+it("registra un pendiente nuevo como Sin iniciar", async () => {
+  mount({ operationId: "pedido" });
+  fireEvent.click(screen.getByRole("button", { name: "Nuevo pendiente" }));
+  const editor = await screen.findByRole("region", { name: "Nuevo pendiente" });
+  expect(within(editor).getByRole("combobox", { name: "Estado" })).toHaveTextContent("Sin iniciar");
+  fireEvent.change(within(editor).getByLabelText("Pendiente"), { target: { value: "Preparar entrega" } });
+  fireEvent.change(within(editor).getByLabelText("Próxima acción"), { target: { value: "Consultar disponibilidad del taller" } });
+  fireEvent.change(within(editor).getByLabelText("Vencimiento"), { target: { value: "2026-12-23" } });
+  fireEvent.click(within(editor).getByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith("maquinaria_guardar_pendiente_entrega_v2", expect.objectContaining({
+    p_operacion_id: "pedido", p_id: null, p_estado: "SIN_INICIAR",
+  })));
+});

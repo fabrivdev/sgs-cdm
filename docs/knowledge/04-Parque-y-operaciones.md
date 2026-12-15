@@ -8,6 +8,8 @@ La migración base `20261215120000_machine_delivery_tasks.sql` y su ampliación 
 
 Las tareas pueden requerir varias tareas de la misma NP. El servidor impide ciclos y cierres con requisitos abiertos. Una tarea en espera conserva responsable y vencimiento. Al resolverse su último requisito aparece el aviso Lista para iniciar, hasta que el responsable actualice la tarea. El riesgo de atraso se propaga a las tareas dependientes. La campana también avisa por vencimientos próximos, vencidos y llegadas fuera de plazo. Quien gestiona Operaciones recibe los riesgos y las tareas cuyo responsable no puede recibir avisos. La publicación en Git no aplica el SQL.
 
+La migración `20261215140000_machine_delivery_tasks_not_started.sql` agrega Sin iniciar como estado predeterminado para las tareas nuevas. Se puede filtrar por ese estado y los avisos por vencimiento y dependencias conservan su prioridad. Las tareas existentes mantienen su estado registrado.
+
 ## Mapa del parque
 
 `/parque-mapa` usa el permiso `parque.maquinas`, las máquinas activas y el maestro de clientes. El mapa baja de departamento a distrito y aplica los filtros de marca, tipo y antigüedad al ranking por zona y a los indicadores. La escala usa clientes únicos y el ranking muestra también las máquinas por zona. La edad se calcula por año calendario a partir del año informado. Los clientes únicos se deduplican con la identidad habitual del Parque. Una misma cuenta puede aparecer en varias zonas si tiene máquinas en diferentes distritos.

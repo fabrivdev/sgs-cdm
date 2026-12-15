@@ -25,11 +25,18 @@ const signals: Record<DeliverySignal, { label: string; color: string }> = {
 };
 
 function signalLabel(task: DeliveryTask) {
-  return task.aviso ?? (task.bloqueada && task.semaforo === "AMARILLO" ? "En espera" : signals[task.semaforo].label);
+  if (task.aviso) return task.aviso;
+  if (task.bloqueada && task.semaforo === "AMARILLO") return "En espera";
+  if (task.estado === "SIN_INICIAR" && task.semaforo === "VERDE") return deliveryTaskStateLabel.SIN_INICIAR;
+  return signals[task.semaforo].label;
 }
 
 function Signal({ task }: { task: DeliveryTask }) {
-  return <Badge variant="outline" className={signals[task.semaforo].color}>{signalLabel(task)}</Badge>;
+  const label = signalLabel(task);
+  const color = label === deliveryTaskStateLabel.SIN_INICIAR ? "text-muted-foreground" : signals[task.semaforo].color;
+  const stage = task.estado === "SIN_INICIAR" && label !== deliveryTaskStateLabel.SIN_INICIAR
+    ? `${deliveryTaskStateLabel.SIN_INICIAR} · ${label}` : label;
+  return <Badge variant="outline" className={color} title={stage} aria-label={stage}>{label}</Badge>;
 }
 
 const taskColumn: CompactListColumn<DeliveryTask> = {
@@ -68,6 +75,7 @@ export function DeliveryTasks({ operationId, cancelled, focusedId, onOpenOrder, 
   const rows = (query.data ?? []).filter(task => {
     if (!operationId && filter === "abiertos" && task.estado === "RESUELTO") return false;
     if (!operationId && filter === "mios" && (!task.es_mio || task.estado === "RESUELTO")) return false;
+    if (!operationId && filter === "sin-iniciar" && task.estado !== "SIN_INICIAR") return false;
     if (!operationId && filter === "riesgo" && task.semaforo !== "ROJO") return false;
     if (!operationId && filter === "espera" && (!task.bloqueada || task.estado === "RESUELTO")) return false;
     if (!operationId && filter === "resueltos" && task.estado !== "RESUELTO") return false;
@@ -90,6 +98,7 @@ export function DeliveryTasks({ operationId, cancelled, focusedId, onOpenOrder, 
         <SelectTrigger aria-label="Vista de pendientes" className="w-44"><SelectValue /></SelectTrigger>
         <SelectContent>
           <SelectItem value="abiertos">Abiertos</SelectItem>{!personal && <SelectItem value="mios">Mis pendientes</SelectItem>}
+          <SelectItem value="sin-iniciar">Sin iniciar</SelectItem>
           <SelectItem value="riesgo">En riesgo</SelectItem><SelectItem value="resueltos">Resueltos</SelectItem>
           <SelectItem value="espera">En espera</SelectItem>
           <SelectItem value="todos">Todos</SelectItem>
@@ -137,7 +146,7 @@ function DeliveryTaskEditor({ operationId, task, candidates, onClose }: {
   const [draft, setDraft] = useState({
     subject: task?.pendiente ?? "", action: task?.proxima_accion ?? "", owner: task?.responsable_id ?? "",
     due: task?.vencimiento ?? "", eta: task?.llegada_prevista ?? "", needed: task?.fecha_necesaria ?? "",
-    reference: task?.referencia ?? "", state: task?.estado ?? "EN_GESTION" as DeliveryTaskState,
+    reference: task?.referencia ?? "", state: task?.estado ?? "SIN_INICIAR" as DeliveryTaskState,
     type: task?.tipo ?? "OTROS" as DeliveryTaskType, requirements: task?.requisitos.map(r => r.id) ?? [],
   });
   const requirementTasks = candidates.length ? candidates.filter(candidate => candidate.id !== task?.id) : task?.requisitos ?? [];
