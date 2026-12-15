@@ -1,5 +1,11 @@
 # Parque y operaciones
 
+## Pendientes de entrega
+
+Operaciones permite registrar un pendiente por adicional o tarea desde la pestaña Pendientes de cada NP. La bandeja agrupa todos los pedidos y permite buscar por NP, cliente, pendiente, próxima acción o responsable, y consultar los abiertos, propios, en riesgo o resueltos. Requiere acceso a Parque y Operaciones. Solo editan el creador, el responsable o quien puede gestionar el flujo de maquinaria. Cada guardado conserva un registro con actor, fecha y situación. Las NP anuladas conservan su historial y salen de la bandeja y de los avisos. Una NP con historial de pendientes requiere anulación en lugar de eliminación física.
+
+La campana de SIG muestra al responsable avisos por vencimiento en los próximos tres días calendario, vencimiento del día, vencidos y llegadas fuera de plazo. Los usuarios que gestionan el flujo reciben los riesgos, incluidos los pendientes sin responsable disponible. Los avisos se recalculan en SIG con la fecha de Paraguay y se retiran al resolverse. La migración `20261215120000_machine_delivery_tasks.sql` habilita el registro y los avisos. Su publicación en Git no aplica el SQL.
+
 ## Mapa del parque
 
 `/parque-mapa` usa el permiso `parque.maquinas`, las máquinas activas y el maestro de clientes. El mapa baja de departamento a distrito y aplica los filtros de marca, tipo y antigüedad al ranking por zona y a los indicadores. La escala usa clientes únicos y el ranking muestra también las máquinas por zona. La edad se calcula por año calendario a partir del año informado. Los clientes únicos se deduplican con la identidad habitual del Parque. Una misma cuenta puede aparecer en varias zonas si tiene máquinas en diferentes distritos.

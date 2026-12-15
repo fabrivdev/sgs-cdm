@@ -1,0 +1,53 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DeliveryTasks } from "./DeliveryTasks";
+import type { DeliveryTask } from "@/lib/machineDeliveryTasks";
+
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc } }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "usuario" } }) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+
+const task: DeliveryTask = {
+  id: "pendiente", operacion_id: "pedido", np_numero: "NP0100", cliente_nombre: "Cliente de prueba",
+  pendiente: "Accesorio de plataforma", proxima_accion: "Confirmar llegada", responsable_id: "compras",
+  responsable_nombre: "Ana Compras", es_mio: true, vencimiento: "2026-12-19", llegada_prevista: null,
+  fecha_necesaria: null, referencia: null, estado: "EN_GESTION", semaforo: "AMARILLO",
+  aviso: "Próximo a vencer", editable: true, actualizado_en: "2026-12-15T12:00:00Z",
+};
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  rpc.mockImplementation((name: string) => name === "maquinaria_listar_pendientes_entrega"
+    ? { range: async () => ({ data: [task], error: null }) }
+    : Promise.resolve({ data: [], error: null }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.resetAllMocks(); });
+
+function mount(props: React.ComponentProps<typeof DeliveryTasks>) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={queryClient}><DeliveryTasks {...props} /></QueryClientProvider>);
+}
+
+it("muestra quién debe actuar, qué debe hacer y cuándo, y abre el pedido correspondiente", async () => {
+  const onOpenOrder = vi.fn();
+  mount({ onOpenOrder });
+  await screen.findByText("Confirmar llegada");
+  expect(screen.getByText("Ana Compras")).toBeTruthy();
+  expect(screen.getByText("19/12/2026")).toBeTruthy();
+  expect(screen.getByText("Próximo a vencer")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Ver nota de pedido/ }));
+  expect(onOpenOrder).toHaveBeenCalledWith(task);
+});
+
+it("abre el pendiente enlazado desde el aviso y guarda los cambios dentro de su NP", async () => {
+  mount({ operationId: "pedido", focusedId: task.id });
+  const editor = await screen.findByRole("region", { name: "Detalle del pendiente" });
+  fireEvent.change(within(editor).getByLabelText("Próxima acción"), { target: { value: "Reservar repuesto" } });
+  fireEvent.click(within(editor).getByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith("maquinaria_guardar_pendiente_entrega", expect.objectContaining({
+    p_operacion_id: "pedido", p_id: task.id, p_proxima_accion: "Reservar repuesto", p_version: task.actualizado_en,
+  })));
+});

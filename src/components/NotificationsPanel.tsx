@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Bell, BriefcaseBusiness, PackageCheck, Tractor } from "lucide-react";
+import { Bell, BriefcaseBusiness, ClipboardList, PackageCheck, Tractor } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/useAuth";
 import type { AppNotification } from "@/lib/notifications";
 import { MachineSaleNotificationDialog } from "@/components/parque/MachineSaleNotificationDialog";
 import { MachineStockReturnNotificationDialog } from "@/components/parque/MachineStockReturnNotificationDialog";
+import { deliveryTaskDate, useDeliveryTasks } from "@/lib/machineDeliveryTasks";
 
 type ServicioNotificacion = {
   id: string;
@@ -18,7 +19,10 @@ type ServicioNotificacion = {
 };
 
 export function NotificationsPanel({ count }: { count: number }) {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, hasSectionAccess, hasModuloAccess } = useAuth();
+  const canSeeDelivery = hasModuloAccess("parque") && hasSectionAccess("parque.operaciones");
+  const delivery = useDeliveryTasks(canSeeDelivery ? user?.id : undefined, { alerts: true });
+  const deliveryAlerts = canSeeDelivery && !delivery.isError ? delivery.data ?? [] : [];
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [serviceItems, setServiceItems] = useState<ServicioNotificacion[]>([]);
@@ -83,7 +87,8 @@ export function NotificationsPanel({ count }: { count: number }) {
     setMachineDialogOpen(true);
   };
 
-  const totalItems = serviceItems.length + appItems.length;
+  const totalItems = serviceItems.length + appItems.length + deliveryAlerts.length;
+  const badgeCount = count + deliveryAlerts.length;
   const unseenAppItems = appItems.filter((item) => !(item.visto_por ?? []).includes(user?.id ?? "")).length;
   const unseenItems = serviceItems.length + unseenAppItems;
   const isMachineSaleAlert = (notification: AppNotification | null) =>
@@ -96,9 +101,9 @@ export function NotificationsPanel({ count }: { count: number }) {
         <PopoverTrigger asChild>
           <Button variant="ghost" size="icon" className="relative h-[44px] w-[44px] md:h-9 md:w-9 [&_svg]:size-[20px] md:[&_svg]:size-4" aria-label="Notificaciones">
             <Bell aria-hidden="true" />
-            {count > 0 && (
+            {badgeCount > 0 && (
               <Badge className="absolute right-0 top-0 h-4 min-w-4 rounded-full px-1 text-[10px] tabular-nums md:-right-1 md:-top-1 md:h-5 md:min-w-5">
-                {count > 99 ? "99+" : count}
+                {badgeCount > 99 ? "99+" : badgeCount}
               </Badge>
             )}
           </Button>
@@ -112,12 +117,30 @@ export function NotificationsPanel({ count }: { count: number }) {
               </span>
             )}
           </div>
+          {canSeeDelivery && delivery.isError && <div role="alert" className="flex items-center justify-between gap-1 px-2 text-xs text-destructive">
+            Avisos de entrega no disponibles
+            <Button variant="ghost" size="sm" onClick={() => void delivery.refetch()}>Reintentar</Button>
+          </div>}
           {loading ? (
             <div className="px-2 py-6 text-center text-[12px] text-muted-foreground">Cargando...</div>
           ) : totalItems === 0 ? (
             <div className="px-2 py-8 text-center text-[12px] text-muted-foreground">No hay notificaciones pendientes.</div>
           ) : (
             <div className="max-h-[420px] space-y-1 overflow-y-auto">
+              {deliveryAlerts.map(task => (
+                <button key={task.id} type="button"
+                  className="flex w-full gap-2.5 rounded-lg px-2 py-2.5 text-left hover:bg-accent"
+                  onClick={() => { setOpen(false); navigate(`/parque-operaciones?vista=pendientes&operacion=${task.operacion_id}&pendiente=${task.id}`); }}>
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"><ClipboardList className="size-3.5" /></span>
+                  <span className="min-w-0">
+                    <span className="block text-[12px] font-medium">{task.np_numero} · {task.pendiente}</span>
+                    <span className="block text-[11px] text-muted-foreground">{task.proxima_accion}</span>
+                    <span className={task.semaforo === "ROJO" ? "block text-[11px] text-red-700" : "block text-[11px] text-amber-800"}>
+                      {task.aviso} · {deliveryTaskDate(task.vencimiento)}
+                    </span>
+                  </span>
+                </button>
+              ))}
               {appItems.map((item) => (
                 <button
                   key={item.id}

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Las tablas se tipan al regenerar database.types tras aplicar la migración. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Eye, FileCheck2, FileText, Info, LoaderCircle, MoreVertical, Paperclip, PackageCheck, Pencil, Plus, RotateCcw, Save, Ship, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
@@ -9,6 +9,8 @@ import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { CancelMachineOrderDialog } from '@/components/parque/CancelMachineOrderDialog';
+import { DeliveryTasks } from "@/components/parque/DeliveryTasks";
+import { deliveryTaskKey } from "@/lib/machineDeliveryTasks";
 import { useSectionTable } from "@/components/exports/useSectionTable";
 import { SectionActionsMenu } from "@/components/exports/SectionActionsMenu";
 import type { SalesColumn, SalesSort } from "@/components/ventas/salesTableInteraction";
@@ -838,11 +840,25 @@ function openMachineDocument(storagePath: string, fileName = "documento") {
   return openStoredDocument("maquinaria-documentos", storagePath, fileName);
 }
 
+function OperationsNavigation({ pending }: { pending: boolean }) {
+  return <nav aria-label="Vistas de Operaciones" className="flex min-w-0 gap-1">
+    <Button size="sm" variant={pending ? "ghost" : "secondary"} asChild>
+      <Link to="/parque-operaciones" aria-current={pending ? undefined : "page"}>Pedidos</Link>
+    </Button>
+    <Button size="sm" variant={pending ? "secondary" : "ghost"} asChild>
+      <Link to="/parque-operaciones?vista=pendientes" aria-current={pending ? "page" : undefined}>Pendientes de entrega</Link>
+    </Button>
+  </nav>;
+}
+
 export default function MaquinariaOperaciones() {
   const modelCatalog = useMachineCatalog();
   const location = useLocation();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const importsView = location.pathname === "/parque-importaciones";
+  const pendingView = !importsView && new URLSearchParams(location.search).get("vista") === "pendientes";
+  const focusedTaskId = new URLSearchParams(location.search).get("pendiente") ?? undefined;
   const [search, setSearch] = useState("");
   const [orderState, setOrderState] = useState<string[]>(["PENDIENTE"]);
   const [marca, setMarca] = useState<string[]>([]);
@@ -869,11 +885,11 @@ export default function MaquinariaOperaciones() {
   // acceso directo abre el mismo drawer que la tabla, sin depender de que la
   // NP coincida con el filtro operativo que estuviera seleccionado.
   useEffect(() => {
-    if (importsView || !requestedOperationId) return;
+    if (importsView || pendingView || !requestedOperationId) return;
     setOrderState([]);
     setSearch("");
     setSelected(requestedOperationId);
-  }, [importsView, requestedOperationId]);
+  }, [importsView, pendingView, requestedOperationId]);
 
   // Los filtros son independientes por pantalla: cambiar de pestaña no debe
   // arrastrar un filtro que no existe del otro lado.
@@ -881,6 +897,7 @@ export default function MaquinariaOperaciones() {
 
   const operationsQuery = useQuery({
     queryKey: ["machine-operations", importsView ? "imports" : "orders"],
+    enabled: !pendingView,
     refetchInterval: importsView && !selectedImport && !importFormOpen ? 60_000 : false,
     queryFn: async () => {
       const table = importsView ? "maquinaria_importacion_unidades_operativas" : "maquinaria_pedidos_lineas_estado_actual";
@@ -1086,9 +1103,22 @@ export default function MaquinariaOperaciones() {
     ] : undefined,
     title: importsView ? "Importaciones" : "Operaciones", fileName: importsView ? "importaciones.xlsx" : "operaciones.xlsx",
     disabled: operationsQuery.isLoading || operationsQuery.isError || (!importsView && confirmedBillingQuery.isError) });
+  if (pendingView) return <main className={pageShell}>
+    <PageHeader title="Operaciones de máquinas" tabs={<OperationsNavigation pending />} />
+    <DeliveryTasks onOpenOrder={task => navigate(`?vista=pendientes&operacion=${task.operacion_id}&pendiente=${task.id}`)} focusedId={focusedTaskId} />
+    {requestedOperationId && <OperationDrawer operationId={requestedOperationId} initialTab="pendientes" focusedTaskId={focusedTaskId}
+      onOpenChange={open => { if (!open) navigate("?vista=pendientes", { replace: true }); }}
+      onEdit={id => { navigate("?vista=pendientes", { replace: true }); setEditingOperationId(id); setNewOpen(true); }}
+      onChanged={() => void queryClient.invalidateQueries({ queryKey: ["machine-operations"] })} />}
+    <NewOperationDrawer operationId={editingOperationId} open={newOpen}
+      onOpenChange={open => { setNewOpen(open); if (!open) setEditingOperationId(null); }}
+      onSaved={() => { void queryClient.invalidateQueries({ queryKey: ["machine-operations"] }); void queryClient.invalidateQueries({ queryKey: [deliveryTaskKey] }); }} />
+  </main>;
+
   return <main className={pageShell}>
     <PageHeader
       title={importsView ? "Importación de máquinas" : "Operaciones de máquinas"}
+      tabs={importsView ? undefined : <OperationsNavigation pending={false} />}
       actions={importsView
         ? <Button size="sm" aria-label="Nueva importación" className={mobileHeaderCreateButton} onClick={() => { setEditingImport(null); setImportFormOpen(true); }}><Plus className="h-4 w-4 sm:mr-1.5" /><span className="hidden sm:inline">Nueva importación</span></Button>
         : <Button size="sm" aria-label="Nuevo pedido" className={mobileHeaderCreateButton} onClick={() => { setEditingOperationId(null); setNewOpen(true); }}><Plus className="h-4 w-4 sm:mr-1.5" /><span className="hidden sm:inline">Nuevo pedido</span></Button>}
@@ -2184,7 +2214,10 @@ function OperationLineValue({ line, units, canEdit, onSaved }: { line: any; unit
   </div>;
 }
 
-function OperationDrawer({ operationId, billingSnapshot, onOpenChange, onEdit, onChanged }: { operationId: string | null; billingSnapshot?: BillingSnapshot; onOpenChange: (v: boolean) => void; onEdit: (id: string) => void; onChanged: () => void }) {
+function OperationDrawer({ operationId, billingSnapshot, initialTab = "resumen", focusedTaskId, onOpenChange, onEdit, onChanged }: {
+  operationId: string | null; billingSnapshot?: BillingSnapshot; initialTab?: string; focusedTaskId?: string;
+  onOpenChange: (v: boolean) => void; onEdit: (id: string) => void; onChanged: () => void;
+}) {
   const modelCatalog = useMachineCatalog(!!operationId);
   const { isAdmin, isSuperAdmin, roles, hasSectionAccess } = useAuth();
   const cancelQueryClient = useQueryClient();
@@ -2270,8 +2303,8 @@ function OperationDrawer({ operationId, billingSnapshot, onOpenChange, onEdit, o
     : detailConfirmedBillingQuery.isError ? "error" : "loading";
   const simpleState = detail ? simpleOrderState(detail.estado) : "PENDIENTE";
   useEffect(() => {
-    setActiveTab("resumen");
-  }, [operationId]);
+    setActiveTab(initialTab);
+  }, [operationId, initialTab, focusedTaskId]);
   const invoices = useMemo(() => {
     if (!detail) return [];
     const found = new Map<string, { numero: string | null; fecha: string | null; valor: number | null; moneda: string }>();
@@ -2390,7 +2423,9 @@ function OperationDrawer({ operationId, billingSnapshot, onOpenChange, onEdit, o
       onOpenChange(false);
       onChanged();
     } catch (error: any) {
-      toast.error(error?.message ?? "No se pudo eliminar el pedido");
+      toast.error(error?.code === "23503" && error?.message?.includes("maquinaria_pendientes_entrega")
+        ? "El pedido tiene pendientes de entrega. Anulá el pedido para conservar su historial."
+        : error?.message ?? "No se pudo eliminar el pedido");
     } finally {
       setDeletingOrder(false);
     }
@@ -2425,10 +2460,11 @@ function OperationDrawer({ operationId, billingSnapshot, onOpenChange, onEdit, o
     </ResponsiveDrawerHeader>
     <ResponsiveDrawerBody>
       {detail && <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <TabsList className="grid h-auto w-full grid-cols-3">
+        <TabsList className="grid h-auto w-full grid-cols-4">
           <TabsTrigger value="resumen" className="px-2 text-[11px]">Resumen</TabsTrigger>
           <TabsTrigger value="trazabilidad" className="px-2 text-[11px]">Origen</TabsTrigger>
           <TabsTrigger value="documentos" className="px-2 text-[11px]">Documentos</TabsTrigger>
+          <TabsTrigger value="pendientes" className="px-2 text-[11px]">Pendientes</TabsTrigger>
         </TabsList>
 
         <TabsContent value="resumen" className="space-y-4">
@@ -2496,6 +2532,10 @@ function OperationDrawer({ operationId, billingSnapshot, onOpenChange, onEdit, o
               ? detail.units.map((unit: any) => <ClosedHistoricalOrigin key={unit.id} unit={unit} line={detail.lines.find((line: any) => line.id === unit.linea_id)} stock={detail.stock} imports={detail.imports} />)
               : simpleState === 'CANCELADA' ? <p className="text-[11px] text-muted-foreground">Pedido anulado: sus reservas ya no están vigentes. Se conserva la trazabilidad registrada al anular.</p>
               : canEditChasis ? detail.units.map((unit: any) => <UnitAssignment key={unit.id} unit={unit} line={detail.lines.find((line: any) => line.id === unit.linea_id)} stock={detail.stock} imports={detail.imports} suggestions={detail.suggestions.filter((suggestion: LinkSuggestionRow) => suggestion.unidad_id === unit.id)} historical={simpleState === "COMPLETADO"} onSaved={() => { detailQuery.refetch(); onChanged(); }} />) : <p className="text-[11px] text-muted-foreground">No tenés permisos para modificar el origen de las unidades.</p>}</div>
+        </TabsContent>
+
+        <TabsContent value="pendientes">
+          {operationId && <DeliveryTasks key={operationId} operationId={operationId} cancelled={detail.estado === "CANCELADA"} focusedId={focusedTaskId} />}
         </TabsContent>
 
         <TabsContent value="documentos" className="space-y-4">
