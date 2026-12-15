@@ -2903,6 +2903,7 @@
         "src/components/parque/DeliveryTasks.tsx",
         "src/components/NotificationsPanel.tsx",
         "supabase/migrations/20261215120000_machine_delivery_tasks.sql",
+        "supabase/migrations/20261215130000_machine_delivery_task_dependencies.sql",
         "src/components/lists/CompactListTable.tsx",
         "src/components/parque/ParqueListTables.test.tsx",
         "supabase/migrations/20260922180000_bill_machine_orders_by_unit.sql",

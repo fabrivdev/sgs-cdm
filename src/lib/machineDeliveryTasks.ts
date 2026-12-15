@@ -2,6 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
 export type DeliveryTaskState = "EN_GESTION" | "CUBIERTO" | "RESUELTO";
+export const deliveryTaskTypes = {
+  SERVICIOS: "Servicios / Taller", REPUESTOS: "Repuestos / Compras",
+  ADMINISTRACION: "Documentación y administración", LOGISTICA: "Logística", OTROS: "Otros",
+};
+export type DeliveryTaskType = keyof typeof deliveryTaskTypes;
 export type DeliverySignal = "ROJO" | "AMARILLO" | "VERDE" | "RESUELTO" | "ANULADO";
 export type DeliveryTask = {
   id: string;
@@ -22,6 +27,10 @@ export type DeliveryTask = {
   aviso: string | null;
   editable: boolean;
   actualizado_en: string;
+  tipo: DeliveryTaskType;
+  bloqueada: boolean;
+  requisitos: { id: string; pendiente: string; estado: DeliveryTaskState }[];
+  puede_planificar: boolean;
 };
 
 type TaskInput = {
@@ -29,38 +38,41 @@ type TaskInput = {
   p_proxima_accion: string; p_responsable_id: string | null; p_vencimiento: string;
   p_llegada_prevista: string | null; p_fecha_necesaria: string | null;
   p_referencia: string | null; p_estado: DeliveryTaskState; p_version: string | null;
+  p_tipo: DeliveryTaskType; p_requisitos: string[];
 };
 
 type TaskHistory = {
   id: number;
   actor_nombre: string;
   fecha: string;
-  cambio: { estado: DeliveryTaskState; accion: string; responsable: string | null; vencimiento: string; referencia: string | null };
+  cambio: { estado: DeliveryTaskState; accion: string; responsable: string | null; vencimiento: string; referencia: string | null;
+    requisitos?: { id: string; pendiente: string }[] };
 };
 
 // Las firmas se conservan aquí hasta regenerar los tipos con la migración aplicada.
 type TaskRpc = {
-  (name: "maquinaria_listar_pendientes_entrega", args: { p_operacion_id: string | null; p_avisos: boolean }): {
+  (name: "maquinaria_listar_pendientes_entrega_v2", args: { p_operacion_id: string | null; p_avisos: boolean; p_personales: boolean }): {
     range: (from: number, to: number) => PromiseLike<{ data: DeliveryTask[] | null; error: Error | null }>;
   };
-  (name: "maquinaria_pendientes_responsables"): PromiseLike<{ data: { id: string; nombre: string }[] | null; error: Error | null }>;
-  (name: "maquinaria_guardar_pendiente_entrega", args: TaskInput): PromiseLike<{ data: string | null; error: Error | null }>;
+  (name: "maquinaria_pendientes_responsables_v2"): PromiseLike<{ data: { id: string; nombre: string; sucursal: string | null; tiene_cuenta: boolean }[] | null; error: Error | null }>;
+  (name: "maquinaria_guardar_pendiente_entrega_v2", args: TaskInput): PromiseLike<{ data: string | null; error: Error | null }>;
   (name: "maquinaria_historial_pendiente_entrega", args: { p_id: string }): PromiseLike<{ data: TaskHistory[] | null; error: Error | null }>;
 };
 export const deliveryTaskRpc = supabase.rpc.bind(supabase) as unknown as TaskRpc;
 export const deliveryTaskKey = "machine-delivery-tasks";
 
-export function useDeliveryTasks(userId?: string, options: { operationId?: string; alerts?: boolean } = {}) {
+export function useDeliveryTasks(userId?: string, options: { operationId?: string; alerts?: boolean; personal?: boolean } = {}) {
   return useQuery({
-    queryKey: [deliveryTaskKey, userId, options.operationId ?? null, Boolean(options.alerts)],
+    queryKey: [deliveryTaskKey, userId, options.operationId ?? null, Boolean(options.alerts), Boolean(options.personal)],
     enabled: Boolean(userId),
     refetchInterval: 60_000,
     queryFn: async () => {
       const rows: DeliveryTask[] = [];
       for (let offset = 0; ; offset += 1000) {
-        const { data, error } = await deliveryTaskRpc("maquinaria_listar_pendientes_entrega", {
+        const { data, error } = await deliveryTaskRpc("maquinaria_listar_pendientes_entrega_v2", {
           p_operacion_id: options.operationId ?? null,
           p_avisos: Boolean(options.alerts),
+          p_personales: Boolean(options.personal),
         }).range(offset, offset + 999);
         if (error) throw error;
         rows.push(...(data ?? []));
@@ -76,5 +88,5 @@ export function deliveryTaskDate(date: string) {
 }
 
 export const deliveryTaskStateLabel: Record<DeliveryTaskState, string> = {
-  EN_GESTION: "En gestión", CUBIERTO: "Cubierto", RESUELTO: "Resuelto",
+  EN_GESTION: "En gestión", CUBIERTO: "Encaminado", RESUELTO: "Resuelto",
 };

@@ -21,8 +21,8 @@ type ServicioNotificacion = {
 export function NotificationsPanel({ count }: { count: number }) {
   const { user, isAdmin, hasSectionAccess, hasModuloAccess } = useAuth();
   const canSeeDelivery = hasModuloAccess("parque") && hasSectionAccess("parque.operaciones");
-  const delivery = useDeliveryTasks(canSeeDelivery ? user?.id : undefined, { alerts: true });
-  const deliveryAlerts = canSeeDelivery && !delivery.isError ? delivery.data ?? [] : [];
+  const delivery = useDeliveryTasks(user?.id, { alerts: true });
+  const deliveryAlerts = !delivery.isError ? delivery.data ?? [] : [];
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [serviceItems, setServiceItems] = useState<ServicioNotificacion[]>([]);
@@ -117,7 +117,11 @@ export function NotificationsPanel({ count }: { count: number }) {
               </span>
             )}
           </div>
-          {canSeeDelivery && delivery.isError && <div role="alert" className="flex items-center justify-between gap-1 px-2 text-xs text-destructive">
+          <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => {
+            setOpen(false);
+            navigate("/mis-pendientes-entrega");
+          }}><ClipboardList className="mr-1.5 size-4" />Mis pendientes de entrega</Button>
+          {delivery.isError && <div role="alert" className="flex items-center justify-between gap-1 px-2 text-xs text-destructive">
             Avisos de entrega no disponibles
             <Button variant="ghost" size="sm" onClick={() => void delivery.refetch()}>Reintentar</Button>
           </div>}
@@ -130,12 +134,15 @@ export function NotificationsPanel({ count }: { count: number }) {
               {deliveryAlerts.map(task => (
                 <button key={task.id} type="button"
                   className="flex w-full gap-2.5 rounded-lg px-2 py-2.5 text-left hover:bg-accent"
-                  onClick={() => { setOpen(false); navigate(`/parque-operaciones?vista=pendientes&operacion=${task.operacion_id}&pendiente=${task.id}`); }}>
+                  onClick={() => { setOpen(false); navigate(canSeeDelivery
+                    ? `/parque-operaciones?vista=pendientes&operacion=${task.operacion_id}&pendiente=${task.id}`
+                    : `/mis-pendientes-entrega?pendiente=${task.id}`); }}>
                   <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"><ClipboardList className="size-3.5" /></span>
                   <span className="min-w-0">
                     <span className="block text-[12px] font-medium">{task.np_numero} · {task.pendiente}</span>
                     <span className="block text-[11px] text-muted-foreground">{task.proxima_accion}</span>
-                    <span className={task.semaforo === "ROJO" ? "block text-[11px] text-red-700" : "block text-[11px] text-amber-800"}>
+                    <span className={task.semaforo === "ROJO" ? "block text-[11px] text-red-700"
+                      : task.semaforo === "VERDE" ? "block text-[11px] text-emerald-700" : "block text-[11px] text-amber-800"}>
                       {task.aviso} · {deliveryTaskDate(task.vencimiento)}
                     </span>
                   </span>

@@ -15,12 +15,13 @@ const task: DeliveryTask = {
   responsable_nombre: "Ana Compras", es_mio: true, vencimiento: "2026-12-19", llegada_prevista: null,
   fecha_necesaria: null, referencia: null, estado: "EN_GESTION", semaforo: "AMARILLO",
   aviso: "Próximo a vencer", editable: true, actualizado_en: "2026-12-15T12:00:00Z",
+  tipo: "SERVICIOS", bloqueada: false, requisitos: [], puede_planificar: true,
 };
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-  rpc.mockImplementation((name: string) => name === "maquinaria_listar_pendientes_entrega"
+  rpc.mockImplementation((name: string) => name === "maquinaria_listar_pendientes_entrega_v2"
     ? { range: async () => ({ data: [task], error: null }) }
     : Promise.resolve({ data: [], error: null }));
 });
@@ -45,9 +46,23 @@ it("muestra quién debe actuar, qué debe hacer y cuándo, y abre el pedido corr
 it("abre el pendiente enlazado desde el aviso y guarda los cambios dentro de su NP", async () => {
   mount({ operationId: "pedido", focusedId: task.id });
   const editor = await screen.findByRole("region", { name: "Detalle del pendiente" });
+  expect(within(editor).getByLabelText("Orden de servicio")).toBeTruthy();
+  expect(within(editor).queryByLabelText("Llegada prevista")).toBeNull();
   fireEvent.change(within(editor).getByLabelText("Próxima acción"), { target: { value: "Reservar repuesto" } });
   fireEvent.click(within(editor).getByRole("button", { name: "Guardar" }));
-  await waitFor(() => expect(rpc).toHaveBeenCalledWith("maquinaria_guardar_pendiente_entrega", expect.objectContaining({
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith("maquinaria_guardar_pendiente_entrega_v2", expect.objectContaining({
     p_operacion_id: "pedido", p_id: task.id, p_proxima_accion: "Reservar repuesto", p_version: task.actualizado_en,
   })));
+});
+
+it("muestra el requisito pendiente en la vista personal y limita la edición a la tarea asignada", async () => {
+  const requiresParts = { id: "repuesto", pendiente: "Recibir accesorio", estado: "EN_GESTION" };
+  rpc.mockImplementation((name: string) => name === "maquinaria_listar_pendientes_entrega_v2"
+    ? { range: async () => ({ data: [{ ...task, bloqueada: true, requisitos: [requiresParts], puede_planificar: false }], error: null }) }
+    : Promise.resolve({ data: [], error: null }));
+  mount({ personal: true, focusedId: task.id });
+  const editor = await screen.findByRole("region", { name: "Detalle del pendiente" });
+  expect(await within(editor).findByText("En espera de Recibir accesorio.")).toBeTruthy();
+  expect(within(editor).getByRole("combobox", { name: "Responsable" })).toBeDisabled();
+  expect(rpc).toHaveBeenCalledWith("maquinaria_listar_pendientes_entrega_v2", expect.objectContaining({ p_personales: true }));
 });

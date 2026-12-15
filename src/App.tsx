@@ -29,6 +29,7 @@ const ParqueClientes = lazy(() => import("./pages/ParqueClientes"));
 const ParqueMapa = lazy(() => import("./pages/ParqueMapa"));
 const StockProyectado = lazy(() => import("./pages/StockProyectado"));
 const MaquinariaOperaciones = lazy(() => import("./pages/MaquinariaOperaciones"));
+const MisPendientesEntrega = lazy(() => import("./pages/MisPendientesEntrega"));
 const Trabajos = lazy(() => import("./pages/Trabajos"));
 const Repuestos = lazy(() => import("./pages/Repuestos"));
 const RepuestosAnalisis = lazy(() => import("./pages/RepuestosAnalisis"));
@@ -78,6 +79,7 @@ const App = () => (
                 <Route path="/mercado/pulverizadores/:vista?" element={<ProtectedRoute requireModulo="mercado" requireSection="mercado.pulverizadores"><MercadoTractores family="pulverizadores" /></ProtectedRoute>} />
                 <Route path="/mercado/market-share/:vista?" element={<ProtectedRoute requireModulo="mercado" requireSection="mercado.market_share"><MarketShare /></ProtectedRoute>} />
                 <Route path="/trabajos" element={<ProtectedRoute requireModulo="servicios" requireSection="servicios.trabajos"><Trabajos /></ProtectedRoute>} />
+                <Route path="/mis-pendientes-entrega" element={<MisPendientesEntrega />} />
                 <Route path="/calendario" element={<ProtectedRoute requireModulo="servicios" requireSection="servicios.calendario"><Calendario /></ProtectedRoute>} />
                 <Route path="/repuestos/historico" element={<ProtectedRoute requireModulo="repuestos" requireSection="repuestos.historico"><RepuestosHistorico /></ProtectedRoute>} />
                 <Route path="/servicios/controles-maquinas" element={<ProtectedRoute requireModulo="servicios" requireSection="servicios.controles_maquinas"><MachineChecks /></ProtectedRoute>} />
