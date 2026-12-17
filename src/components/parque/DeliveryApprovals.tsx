@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
+import { CheckCircle2, Circle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { deliveryTaskDate } from "@/lib/machineDeliveryTasks";
 
@@ -34,7 +36,6 @@ const actionLabels: Record<Action, string> = {
   configurar: "Asignó responsables", proponer: "Propuso fecha", documentos: "Aprobó documentación",
   servicios: "Confirmó máquina lista", aprobar: "Autorizó la entrega", devolver: "Devolvió para corrección",
 };
-const selectStyle = "h-9 w-full rounded-md border bg-background px-2 text-sm";
 const nextStages = ["comercial", "administracion", "servicios"] as const;
 
 function ApprovalSteps({ state, busy, save }: {
@@ -59,71 +60,80 @@ function ApprovalSteps({ state, busy, save }: {
   const [reason, setReason] = useState("");
   const owns = (stage: Stage) => state.activa && responsables[stage]?.mio;
   const stageTitle = (stage: Stage, done: boolean) => (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div><h4 className="text-sm font-medium">{stages[stage]}</h4>
-        <p className="text-xs text-muted-foreground">{responsables[stage]?.nombre ?? "Sin asignar"}</p></div>
-      <Badge variant={done ? "secondary" : "outline"}>{done ? "Conforme" : "Pendiente"}</Badge>
+    <div className="flex min-w-0 items-start gap-2 sm:w-[42%] sm:shrink-0">
+      {done ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" aria-label="Conforme" />
+        : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Pendiente" />}
+      <div className="min-w-0"><h4 className="text-[13px] font-medium">{stages[stage]}</h4>
+        <p className="break-words text-xs text-muted-foreground">{responsables[stage]?.nombre ?? "Sin asignar"}</p></div>
     </div>
   );
-  const canApprove = Boolean(flujo?.fecha_propuesta && flujo.documentos_en && state.vigente);
-  return <div className="space-y-3">
-    {state.configura && state.activa && <details open={flujo ? undefined : true} className="rounded-lg border p-3">
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Asuncion", dateStyle: "short" }).format(new Date());
+  const canApprove = Boolean(flujo?.fecha_propuesta && flujo.fecha_propuesta >= today && flujo.documentos_en && state.vigente);
+  const stageRow = "flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-3";
+  const assignment = state.configura && state.activa && <details open={flujo ? undefined : true} className="rounded-lg border bg-card p-3">
       <summary className="cursor-pointer text-sm font-medium">Responsables por etapa</summary>
       {people.isError && <p role="alert" className="mt-2 text-sm text-destructive">No se pudieron cargar los responsables.</p>}
       <div className="my-3 grid gap-2 sm:grid-cols-2">
         {(Object.keys(stages) as Stage[]).map(stage => <label key={stage} className="space-y-1 text-xs">
           <span>{stages[stage]}</span>
-          <select className={selectStyle} value={assigned[stage]} disabled={people.isPending || busy}
-            onChange={e => setAssigned(current => ({ ...current, [stage]: e.target.value }))}>
-            <option value="">Seleccionar</option>
-            {people.data?.filter(person => stage !== "gerencia" || person.gerencia).map(person => <option key={person.id} value={person.id}>{person.nombre}{person.sucursal ? ` · ${person.sucursal}` : ""}</option>)}
-          </select>
+          <Select value={assigned[stage]} disabled={people.isPending || busy}
+            onValueChange={id => setAssigned(current => ({ ...current, [stage]: id }))}>
+            <SelectTrigger aria-label={stages[stage]}><SelectValue placeholder="Seleccionar" /></SelectTrigger>
+            <SelectContent>{people.data?.filter(person => stage !== "gerencia" || person.gerencia).map(person =>
+              <SelectItem key={person.id} value={person.id}>{person.nombre}{person.sucursal ? ` · ${person.sucursal}` : ""}</SelectItem>
+            )}</SelectContent>
+          </Select>
         </label>)}
       </div>
       <Button size="sm" disabled={busy || Object.values(assigned).some(value => !value)}
         onClick={() => save("configurar", assigned)}>Guardar responsables</Button>
-    </details>}
-    {flujo ? <div className="grid gap-3 sm:grid-cols-2">
-      <section className="space-y-2 rounded-lg border p-3">
+    </details>;
+  return <div className="space-y-3">
+    {!flujo && assignment}
+    {flujo ? <div className="divide-y rounded-lg border bg-card">
+      <section className={stageRow}>
         {stageTitle("comercial", Boolean(flujo.fecha_propuesta))}
-        <p className="text-xs">Fecha propuesta · {flujo.fecha_propuesta ? deliveryTaskDate(flujo.fecha_propuesta) : "Sin fecha"}</p>
-        {owns("comercial") && <div className="flex flex-wrap gap-2">
+        {owns("comercial") ? <div className="flex min-w-0 flex-wrap gap-2">
           <Input aria-label="Fecha propuesta de entrega" type="date" value={date} onChange={e => setDate(e.target.value)} className="w-auto" />
           <Button size="sm" disabled={busy || !date || date === flujo.fecha_propuesta} onClick={() => save("proponer", { fecha: date })}>Guardar fecha</Button>
-        </div>}
+        </div> : <p className="text-xs text-muted-foreground">{flujo.fecha_propuesta ? deliveryTaskDate(flujo.fecha_propuesta) : "Sin fecha propuesta"}</p>}
       </section>
-      <section className="space-y-2 rounded-lg border p-3">
+      <section className={stageRow}>
         {stageTitle("administracion", Boolean(flujo.documentos_en))}
         {owns("administracion") && !flujo.documentos_en && <Button size="sm" disabled={busy || !flujo.fecha_propuesta}
           onClick={() => save("documentos")}>Aprobar documentación</Button>}
       </section>
-      <section className="space-y-2 rounded-lg border p-3">
+      <section className={stageRow}>
         {stageTitle("servicios", state.vigente)}
-        <p className="text-xs">{state.chasis ? `${os.total} OS registradas para este chasis` : "Falta identificar el chasis"}</p>
-        {os.bloqueantes.length > 0 && <ul className="space-y-1 text-xs text-destructive">
-          {os.bloqueantes.map(o => <li key={o.numero}>OS {o.numero} · {o.estado}</li>)}
-        </ul>}
-        {flujo.servicios_en && !state.vigente && <p className="text-xs text-destructive">Volvé a validar Servicios. Cambió el chasis o el estado de sus OS.</p>}
-        {owns("servicios") && !state.vigente && <Button size="sm" disabled={busy || !flujo.fecha_propuesta || !state.chasis || os.bloqueantes.length > 0}
-          onClick={() => save("servicios")}>Confirmar máquina lista</Button>}
+        <div className="min-w-0 space-y-2">
+          <p className="text-xs text-muted-foreground">{state.chasis ? `${os.total} OS registradas para este chasis` : "Falta identificar el chasis"}</p>
+          {os.bloqueantes.length > 0 && <details className="text-xs text-destructive">
+            <summary className="cursor-pointer font-medium">{os.bloqueantes.length} OS sin cerrar</summary>
+            <ul className="mt-1 space-y-1">{os.bloqueantes.map(o => <li key={o.numero}>OS {o.numero} · {o.estado}</li>)}</ul>
+          </details>}
+          {flujo.servicios_en && !state.vigente && <p className="text-xs text-destructive">Servicios requiere una nueva validación.</p>}
+          {owns("servicios") && !state.vigente && <Button size="sm" disabled={busy || !flujo.fecha_propuesta || !state.chasis || os.bloqueantes.length > 0}
+            onClick={() => save("servicios")}>Confirmar máquina lista</Button>}
+        </div>
       </section>
-      <section className="space-y-2 rounded-lg border p-3">
+      <section className={stageRow}>
         {stageTitle("gerencia", state.autorizada)}
-        {owns("gerencia") && !state.autorizada && <Button size="sm" disabled={busy || !canApprove}
-          onClick={() => save("aprobar")}>Autorizar entrega</Button>}
-        {owns("gerencia") && flujo.fecha_propuesta && <details className="space-y-2">
-          <summary className="cursor-pointer text-xs">Devolver para corrección</summary>
-          <select className={selectStyle} aria-label="Etapa a corregir" value={returnedStage}
-            onChange={e => setReturnedStage(e.target.value as typeof returnedStage)}>
-            <option value="">Elegir etapa</option>
-            {nextStages.map(stage => <option key={stage} value={stage}>{stages[stage]}</option>)}
-          </select>
-          <Input aria-label="Motivo de devolución" value={reason} onChange={e => setReason(e.target.value)} />
+        {owns("gerencia") && <div className="min-w-0 space-y-2">
+          {!state.autorizada && <Button size="sm" disabled={busy || !canApprove} onClick={() => save("aprobar")}>Autorizar entrega</Button>}
+          {flujo.fecha_propuesta && <details className="space-y-2">
+          <summary className="cursor-pointer text-xs text-muted-foreground"><RotateCcw className="mr-1 inline size-3" />Devolver para corrección</summary>
+          <Select value={returnedStage} onValueChange={stage => setReturnedStage(stage as typeof returnedStage)}>
+            <SelectTrigger aria-label="Etapa a corregir"><SelectValue placeholder="Elegir etapa" /></SelectTrigger>
+            <SelectContent>{nextStages.map(stage => <SelectItem key={stage} value={stage}>{stages[stage]}</SelectItem>)}</SelectContent>
+          </Select>
+          <Textarea aria-label="Motivo de devolución" placeholder="Motivo de devolución" rows={2} value={reason} onChange={e => setReason(e.target.value)} />
           <Button variant="outline" size="sm" disabled={busy || !returnedStage || !reason.trim()}
             onClick={() => save("devolver", { etapa: returnedStage, motivo: reason.trim() })}>Devolver</Button>
-        </details>}
+          </details>}
+        </div>}
       </section>
     </div> : <p className="text-sm text-muted-foreground">Flujo de aprobación sin iniciar.</p>}
+    {flujo && assignment}
     {!!state.historial.length && <details className="rounded-lg border p-3">
       <summary className="cursor-pointer text-sm font-medium">Historial</summary>
       <ul className="mt-2 space-y-2 text-xs">
@@ -166,11 +176,6 @@ export function DeliveryApprovals({ unitId }: { unitId: string }) {
     },
   });
   return <div className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      {query.data && <Badge variant={query.data.autorizada ? "secondary" : "outline"}>
-        {!query.data.activa ? "Anulada" : query.data.autorizada ? "Entrega autorizada" : "Entrega pendiente de autorización"}
-      </Badge>}
-    </div>
     {query.isPending && <p role="status" className="text-sm text-muted-foreground">Cargando aprobación…</p>}
     {query.isError && <div role="alert" className="space-y-2 text-sm text-destructive">
       <p>{query.error.message}</p><Button size="sm" variant="outline" onClick={() => void query.refetch()}>Reintentar</Button>

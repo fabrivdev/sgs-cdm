@@ -8,4 +8,6 @@ El control de Servicios identifica las OS importadas por chasis normalizado. Una
 
 Gerencia puede devolver el trámite a la etapa que corresponda con un motivo. El historial conserva actor, fecha y estado al guardar. La fecha propuesta y la autorización son datos del flujo de entrega. La facturación y el alta en Parque conservan sus propios registros.
 
+La bandeja abre en **En curso** y permite consultar **Mis acciones**, **Por iniciar** para gestores y **Autorizadas**. El estado, los responsables pendientes y las OS que impiden el avance se calculan en el servidor antes de paginar. La vista **Por iniciar** omite las líneas identificadas como históricas. El detalle se abre en el panel lateral estándar de SIG y se mantiene el enlace directo por unidad.
+
 Código en `src/pages/MaquinariaEntregas.tsx`, `src/components/parque/DeliveryApprovals.tsx`, `src/pages/MaquinariaOperaciones.tsx` y `supabase/migrations/20261217140000_machine_delivery_approvals.sql`. El listado y las acciones validan el permiso, el rol y la asignación en el servidor. La puesta en producción requiere aplicar el SQL.
