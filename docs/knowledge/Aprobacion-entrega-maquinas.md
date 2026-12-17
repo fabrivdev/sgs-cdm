@@ -1,6 +1,6 @@
 # Aprobación de entrega de máquinas
 
-En **Entregas → Aprobaciones**, la vista inicial **Todas** presenta una fila por unidad de las NP visibles para la cuenta. Disponibilidad distingue stock físico, tránsito, arribo, falta de stock, anulación y entrega registrada. La secuencia se registra por NP y verifica todas sus unidades. Si una unidad pendiente pierde disponibilidad, la bandeja bloquea el avance. Las ventas históricas concluidas permanecen fuera del inicio automático de aprobaciones.
+En **Entregas → Aprobaciones**, la vista inicial **Por entregar** presenta una fila por unidad pendiente de entrega de las NP visibles para la cuenta. Incluye unidades sin stock o en tránsito. Una factura vinculada a la unidad o confirmada por el cruce de facturación de Operaciones clasifica la unidad como entregada para la bandeja. Estas unidades están en **Entregadas** y **Todas**, sin inventar una fecha de entrega. La lista muestra los cuatro pasos, la etapa pendiente y su responsable cuando la NP está en el circuito. La secuencia se registra por NP y verifica todas sus unidades. Si una unidad pendiente pierde disponibilidad, la bandeja bloquea el avance. Las ventas históricas concluidas permanecen fuera del inicio automático de aprobaciones.
 
 El acceso se concede en Administración mediante `entregas.aprobaciones`, independiente del módulo Parque. Los responsables ven las NP en las que participan. Quien también tiene acceso a [[04-Parque-y-operaciones|Parque → Operaciones]] puede pasar de una ficha a la otra mediante el enlace de la NP.
 

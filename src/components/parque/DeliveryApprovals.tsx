@@ -72,7 +72,7 @@ function Sequence({ stage, blocked, owners }: { stage: DeliveryOrder["etapa"]; b
     })}
   </ol>;
 }
-export function DeliveryProgress({ row }: { row: DeliveryOrder }) {
+export function DeliveryProgress({ row }: { row: Pick<DeliveryOrder,"etapa" | "bloqueada"> }) {
   return <Sequence stage={row.etapa} blocked={row.bloqueada} />;
 }
 export const deliveryStageLabel = (row: Pick<DeliveryOrder, "etapa">) =>

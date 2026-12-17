@@ -7,7 +7,7 @@ import { FiltersBar, FilterSelect } from "@/components/filters/FiltersBar";
 import { PageHeader, PageShell } from "@/components/layout/AppPrimitives";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
 import { MobileRecord } from "@/components/lists/MobileRecord";
-import { DeliveryApprovals, deliveryStageLabel, type DeliveryOrder } from "@/components/parque/DeliveryApprovals";
+import { DeliveryApprovals, DeliveryProgress, deliveryStageLabel, type DeliveryOrder } from "@/components/parque/DeliveryApprovals";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,9 +18,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { deliveryTaskDate } from "@/lib/machineDeliveryTasks";
 
 const views = [
-  { value: "todas", label: "Todas" }, { value: "pendientes", label: "En aprobación" },
+  { value: "vigentes", label: "Por entregar" }, { value: "pendientes", label: "En aprobación" },
   { value: "mias", label: "Mis acciones" }, { value: "autorizadas", label: "Autorizadas" },
-  { value: "entregadas", label: "Entregadas" },
+  { value: "entregadas", label: "Entregadas" }, { value: "todas", label: "Todas" },
 ];
 const stockBadge = {
   stock: ["En stock", "border-emerald-200 bg-emerald-50 text-emerald-800"],
@@ -50,8 +50,13 @@ const unitRpc = supabase.rpc.bind(supabase) as unknown as
 const pageSize = 20;
 const dateLabel = (date: string | null) => date ? deliveryTaskDate(date) : "—";
 const monthLabel = (month: string) => new Intl.DateTimeFormat("es-PY",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(month+"T00:00:00Z"));
-const stageLabel = (row: DeliveryUnit) => row.entregada_en || row.stock === "anulada" ? "—"
-  : row.etapa ? deliveryStageLabel({ etapa: row.etapa }) : "Fuera del circuito";
+const stageLabel = (row: DeliveryUnit) => {
+  if (row.stock === "entregada" || row.stock === "anulada") return "—";
+  if (!row.etapa) return "Espera disponibilidad";
+  if (row.bloqueada && row.etapa === "servicios") return "Servicios bloqueado";
+  if (row.etapa === "gerencia") return "Falta autorización";
+  return deliveryStageLabel({ etapa: row.etapa });
+};
 
 function Availability({ row }: { row: DeliveryUnit }) {
   const [label,tone] = stockBadge[row.stock];
@@ -63,19 +68,23 @@ function Billing({ row }: { row: DeliveryUnit }) {
   </Badge>;
 }
 const columns: CompactListColumn<DeliveryUnit>[] = [
-  { key:"np",label:"NP",kind:"text",width:"w-[8%]",value:r=>r.np },
-  { key:"cliente",label:"Cliente",kind:"text",width:"w-[19%]",value:r=>r.cliente },
-  { key:"modelo",label:"Máquina",kind:"text",width:"w-[17%]",value:r=>r.modelo },
-  { key:"chasis",label:"Chasis",kind:"text",width:"w-[10%]",hiddenBelow:"lg",value:r=>r.chasis },
-  { key:"stock",label:"Disponibilidad",kind:"text",width:"w-[11%]",value:r=>stockBadge[r.stock][0],render:r=><Availability row={r}/> },
-  { key:"fecha",label:"Fecha entrega",kind:"text",width:"w-[10%]",hiddenBelow:"md",value:r=>dateLabel(r.entregada_en ?? r.fecha) },
-  { key:"etapa",label:"Aprobación",kind:"text",width:"w-[12%]",hiddenBelow:"lg",value:stageLabel },
-  { key:"factura",label:"Facturación",kind:"text",width:"w-[10%]",value:r=>r.facturada?"Facturada":"Pendiente",render:r=><Billing row={r}/> },
+  { key:"np",label:"NP",kind:"text",width:"w-[7%]",value:r=>r.np },
+  { key:"cliente",label:"Cliente",kind:"text",width:"w-[15%]",value:r=>r.cliente },
+  { key:"modelo",label:"Máquina",kind:"text",width:"w-[12%]",value:r=>r.modelo },
+  { key:"chasis",label:"Chasis",kind:"text",width:"w-[9%]",hiddenBelow:"xl",value:r=>r.chasis },
+  { key:"stock",label:"Disponibilidad",kind:"text",width:"w-[9%]",value:r=>stockBadge[r.stock][0],render:r=><Availability row={r}/> },
+  { key:"fecha",label:"Fecha entrega",kind:"text",width:"w-[9%]",hiddenBelow:"lg",value:r=>dateLabel(r.stock==="entregada" ? r.entregada_en : r.fecha) },
+  { key:"pasos",label:"Secuencia",kind:"text",width:"min-w-24 w-[10%]",hiddenBelow:"lg",value:stageLabel,
+    render:r=>r.etapa ? <DeliveryProgress row={{etapa:r.etapa,bloqueada:r.bloqueada}}/> : "—" },
+  { key:"etapa",label:"Aprobación",kind:"text",width:"w-[12%]",value:stageLabel },
+  { key:"responsable",label:"Responsable pendiente",kind:"text",width:"w-[13%]",value:r=>r.responsable },
+  { key:"factura",label:"Facturación",kind:"text",width:"w-[8%]",hiddenBelow:"xl",value:r=>r.facturada?"Facturada":"Pendiente",render:r=><Billing row={r}/> },
 ];
 const mobileColumns: CompactListColumn<DeliveryUnit>[] = [
   { ...columns[2],width:"w-[59%]",render:row=><MobileRecord primary={row.modelo} secondary={[row.np,row.cliente,row.chasis].filter(Boolean).join(" · ")} /> },
   { ...columns[4],width:"w-[41%]",render:row=><MobileRecord primary={<Availability row={row} />}
-    secondary={row.entregada_en && !row.facturada ? "Facturación pendiente" : stageLabel(row)} /> },
+    secondary={row.stock === "entregada" ? (row.facturada ? "Facturada" : "Facturación pendiente")
+      : [stageLabel(row),row.responsable].filter(Boolean).join(" · ")} /> },
 ];
 
 export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
@@ -110,8 +119,8 @@ export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
       </Button>}
     </div>
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span>{detail.registro ? dateLabel(detail.registro.fecha) : "Sin registro de entrega"}</span>
-      {detail.registro && <Billing row={detail}/>}
+      <span>{detail.registro ? dateLabel(detail.registro.fecha)
+        : detail.stock==="entregada" ? "Entregada por facturación · sin fecha real registrada" : "Sin registro de entrega"}</span>
       {!detail.facturada && detail.mes_facturacion_previsto && <span className="text-muted-foreground">Prevista para {monthLabel(detail.mes_facturacion_previsto)}</span>}
     </div>
     {editing && <form className="space-y-2" onSubmit={event=>{event.preventDefault();mutation.mutate();}}>
@@ -130,7 +139,7 @@ export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
 export default function MaquinariaEntregas() {
   const [params,setParams] = useSearchParams();
   const [search,setSearch] = useState("");
-  const [view,setView] = useState("todas");
+  const [view,setView] = useState("vigentes");
   const [page,setPage] = useState(0);
   const trigger = useRef<HTMLElement | null>(null);
   const term = useDeferredValue(search.trim());
@@ -192,9 +201,9 @@ export default function MaquinariaEntregas() {
         {detail && <>
           <div className="flex flex-wrap gap-2"><Availability row={detail}/><Billing row={detail}/></div>
           <PhysicalDelivery key={`${detail.id}:${detail.registro?.version}`} detail={detail}/>
-          {detail.en_circuito && !detail.entregada_en && detail.stock!=="anulada" &&
+          {detail.en_circuito && detail.stock!=="entregada" && detail.stock!=="anulada" &&
             <DeliveryApprovals key={detail.operacion_id} operationId={detail.operacion_id}/>}
-          {!detail.en_circuito && !detail.entregada_en && detail.stock!=="anulada" &&
+          {!detail.en_circuito && detail.stock!=="entregada" && detail.stock!=="anulada" &&
             <p className="text-xs text-muted-foreground">Secuencia de aprobación pendiente de disponibilidad de la NP.</p>}
           {hasModuloAccess("parque") && hasSectionAccess("parque.operaciones") &&
             <Button variant="outline" size="sm" asChild><Link to={`/parque-operaciones?operacion=${detail.operacion_id}`}>
