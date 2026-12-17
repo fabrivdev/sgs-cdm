@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { CancelMachineOrderDialog } from '@/components/parque/CancelMachineOrderDialog';
 import { DeliveryTasks } from "@/components/parque/DeliveryTasks";
+import { DeliveryApprovals } from "@/components/parque/DeliveryApprovals";
 import { deliveryTaskKey } from "@/lib/machineDeliveryTasks";
 import { useSectionTable } from "@/components/exports/useSectionTable";
 import { SectionActionsMenu } from "@/components/exports/SectionActionsMenu";
@@ -2460,11 +2461,12 @@ function OperationDrawer({ operationId, billingSnapshot, initialTab = "resumen",
     </ResponsiveDrawerHeader>
     <ResponsiveDrawerBody>
       {detail && <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <TabsList className="grid h-auto w-full grid-cols-4">
+        <TabsList className="grid h-auto w-full grid-cols-5">
           <TabsTrigger value="resumen" className="px-2 text-[11px]">Resumen</TabsTrigger>
           <TabsTrigger value="trazabilidad" className="px-2 text-[11px]">Origen</TabsTrigger>
           <TabsTrigger value="documentos" className="px-2 text-[11px]">Documentos</TabsTrigger>
           <TabsTrigger value="pendientes" className="px-2 text-[11px]">Pendientes</TabsTrigger>
+          <TabsTrigger value="entrega" className="px-2 text-[11px]">Entrega</TabsTrigger>
         </TabsList>
 
         <TabsContent value="resumen" className="space-y-4">
@@ -2536,6 +2538,13 @@ function OperationDrawer({ operationId, billingSnapshot, initialTab = "resumen",
 
         <TabsContent value="pendientes">
           {operationId && <DeliveryTasks key={operationId} operationId={operationId} cancelled={detail.estado === "CANCELADA"} focusedId={focusedTaskId} />}
+        </TabsContent>
+
+        <TabsContent value="entrega">
+          <DeliveryApprovals key={operationId} units={detail.units.map((unit, index) => {
+            const line = detail.lines.find(item => item.id === unit.linea_id);
+            return { id: unit.id, label: [line?.modelo || `Unidad ${index + 1}`, unit.chasis || "Sin chasis"].join(" · ") };
+          })} />
         </TabsContent>
 
         <TabsContent value="documentos" className="space-y-4">
