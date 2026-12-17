@@ -1,186 +1,219 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, Check, Circle, ClipboardCheck, Settings2 } from "lucide-react";
 import { toast } from "sonner";
-import { CheckCircle2, Circle, RotateCcw } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
-import { deliveryTaskDate } from "@/lib/machineDeliveryTasks";
+import { cn } from "@/lib/utils";
 
-const stages = {
-  comercial: "Comercial", administracion: "Administración",
-  servicios: "Servicios", gerencia: "Gerencia de Operaciones",
+export const deliverySteps = [
+  { id: "comercial", label: "Fecha de entrega", action: "Guardar fecha" },
+  { id: "documentos", label: "Documentación", action: "Aprobar documentación" },
+  { id: "servicios", label: "Máquina lista", action: "Confirmar máquina lista" },
+  { id: "gerencia", label: "Autorización", action: "Autorizar entrega" },
+] as const;
+type Step = typeof deliverySteps[number]["id"];
+type Action = Step | "devolver" | "responsable";
+export type DeliveryOrder = {
+  id: string; np: string; cliente: string | null; modelos: string; unidades: number;
+  fecha: string | null; etapa: Step | "autorizada"; bloqueada: boolean; accion_mia: boolean; responsable: string | null;
 };
-type Stage = keyof typeof stages;
-type Action = "configurar" | "proponer" | "documentos" | "servicios" | "aprobar" | "devolver";
-type Approval = {
-  flujo: null | (Record<`${Stage}_id`, string> & {
-    version: number; fecha_propuesta: string | null; propuesta_en: string | null;
-    documentos_en: string | null; servicios_en: string | null; aprobada_en: string | null;
-  });
-  activa: boolean; configura: boolean; vigente: boolean; autorizada: boolean; chasis: string | null;
-  os: { total: number; bloqueantes: { numero: string; estado: string }[] };
-  responsables: Partial<Record<Stage, { nombre: string; mio: boolean }>>;
-  historial: { id: number; actor_nombre: string; accion: Action; motivo: string | null; registrado_en: string }[];
+type Owner = { id: string | null; nombre: string | null; mio: boolean };
+type DeliveryDetail = DeliveryOrder & {
+  version: number | null; disponible: boolean;
+  personas: Record<Step,Owner> & { admin: boolean };
+  control: {
+    bloqueada: boolean;
+    maquinas: { id: string; modelo: string; chasis: string | null; os: { numero: string; estado: string }[] }[];
+    pendientes: { id: string; pendiente: string; tipo: string; estado: string }[];
+  };
+  historial: { id: number; actor: string; accion: Action; motivo: string | null; fecha: string }[];
 };
-const deliveryApprovalRpc = supabase.rpc.bind(supabase) as unknown as
-  (name: "maquinaria_ver_aprobacion_entrega" | "maquinaria_guardar_aprobacion_entrega",
-    args: Record<string, unknown>) => PromiseLike<{ data: Approval | null; error: Error | null }>;
-const approvalPeopleRpc = supabase.rpc.bind(supabase) as unknown as
-  (name: "maquinaria_responsables_aprobacion_entrega") => PromiseLike<{
-    data: { id: string; nombre: string; sucursal: string | null; gerencia: boolean }[] | null; error: Error | null;
-  }>;
-const actionLabels: Record<Action, string> = {
-  configurar: "Asignó responsables", proponer: "Propuso fecha", documentos: "Aprobó documentación",
-  servicios: "Confirmó máquina lista", aprobar: "Autorizó la entrega", devolver: "Devolvió para corrección",
+const rpc = supabase.rpc.bind(supabase) as unknown as
+  (name: "maquinaria_ver_entrega_np" | "maquinaria_guardar_entrega_np", args: Record<string, unknown>) =>
+    PromiseLike<{ data: DeliveryDetail | null; error: Error | null }>;
+const listPeople = supabase.rpc.bind(supabase) as unknown as
+  (name: "maquinaria_responsables_entrega_np") => PromiseLike<{ data: { id: string; nombre: string }[] | null; error: Error | null }>;
+const actionNames: Record<Action, string> = {
+  comercial: "Fecha propuesta", documentos: "Documentación aprobada", servicios: "Máquina lista",
+  gerencia: "Entrega autorizada", devolver: "Etapa devuelta", responsable: "Responsable modificado",
 };
-const nextStages = ["comercial", "administracion", "servicios"] as const;
+const pendingTypes: Record<string, string> = {
+  REPUESTOS: "Repuestos", SERVICIOS: "Servicios", ADMINISTRACION: "Administración", LOGISTICA: "Logística", OTROS: "Otros",
+};
 
-function ApprovalSteps({ state, busy, save }: {
-  state: Approval; busy: boolean; save: (action: Action, datos?: Record<string, string>) => void;
+function Sequence({ stage, blocked, owners }: { stage: DeliveryOrder["etapa"]; blocked?: boolean; owners?: DeliveryDetail["personas"] }) {
+  const current = stage === "autorizada" ? deliverySteps.length : deliverySteps.findIndex(step => step.id === stage);
+  return <ol className={cn("flex min-w-0 items-center",owners && "grid gap-1 sm:grid-cols-4")} aria-label="Secuencia de aprobación">
+    {deliverySteps.map((step, index) => {
+      const complete = index < current, active = index === current;
+      return <li key={step.id} aria-current={active ? "step" : undefined} title={step.label} className={cn(
+        "relative flex min-w-0 items-start gap-2", owners ? "rounded-md px-2 py-2 sm:block" : "flex-1 last:flex-none",
+        owners && active && (blocked ? "bg-red-50/70 dark:bg-red-950/30" : "bg-primary/10"),
+      )}>
+        <span className={cn("relative z-10 flex shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold",
+          owners ? "size-7" : "size-5",
+          complete ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+            : active ? blocked ? "border-red-200 bg-red-50 text-red-700" : "border-primary/40 bg-primary/10 text-primary"
+            : "border-border bg-muted text-muted-foreground")}>
+          {complete ? <Check className="size-3" aria-label="Completa" /> : index+1}
+        </span>
+        {!owners && index < deliverySteps.length-1 && <span className="mr-2 mt-2.5 h-px min-w-1 flex-1 bg-border" aria-hidden />}
+        {owners && <div className="min-w-0 sm:mt-1">
+          <p className="text-[12px] font-medium">{step.label}</p>
+          <p className="break-words text-[11px] text-muted-foreground">{owners[step.id].nombre || "Sin responsable"}</p>
+        </div>}
+      </li>;
+    })}
+  </ol>;
+}
+export function DeliveryProgress({ row }: { row: DeliveryOrder }) {
+  return <Sequence stage={row.etapa} blocked={row.bloqueada} />;
+}
+export const deliveryStageLabel = (row: DeliveryOrder) =>
+  row.etapa === "autorizada" ? "Autorizada" : deliverySteps.find(step => step.id === row.etapa)?.label ?? "";
+
+function AdminControl({ order, busy, save }: {
+  order: DeliveryDetail; busy: boolean; save: (action: Action, data: Record<string,string>) => void;
 }) {
-  const { flujo, responsables, os } = state;
+  const [mode,setMode] = useState<"devolver" | "responsable" | "fecha">("devolver");
+  const [stage,setStage] = useState<Step>("comercial");
+  const [account,setAccount] = useState("default");
+  const [reason,setReason] = useState("");
+  const [date,setDate] = useState(order.fecha ?? "");
   const people = useQuery({
-    queryKey: ["machine-delivery-approval-people"],
-    enabled: state.configura && state.activa,
+    queryKey: ["machine-delivery-np-people"], enabled: mode === "responsable",
     queryFn: async () => {
-      const { data, error } = await approvalPeopleRpc("maquinaria_responsables_aprobacion_entrega");
+      const {data,error} = await listPeople("maquinaria_responsables_entrega_np");
       if (error) throw error;
       return data ?? [];
     },
   });
-  const [date, setDate] = useState(flujo?.fecha_propuesta ?? "");
-  const [assigned, setAssigned] = useState({
-    comercial: flujo?.comercial_id ?? "", administracion: flujo?.administracion_id ?? "",
-    servicios: flujo?.servicios_id ?? "", gerencia: flujo?.gerencia_id ?? "",
-  });
-  const [returnedStage, setReturnedStage] = useState<(typeof nextStages)[number] | "">("");
-  const [reason, setReason] = useState("");
-  const owns = (stage: Stage) => state.activa && responsables[stage]?.mio;
-  const stageTitle = (stage: Stage, done: boolean) => (
-    <div className="flex min-w-0 items-start gap-2 sm:w-[42%] sm:shrink-0">
-      {done ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" aria-label="Conforme" />
-        : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Pendiente" />}
-      <div className="min-w-0"><h4 className="text-[13px] font-medium">{stages[stage]}</h4>
-        <p className="break-words text-xs text-muted-foreground">{responsables[stage]?.nombre ?? "Sin asignar"}</p></div>
-    </div>
-  );
-  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Asuncion", dateStyle: "short" }).format(new Date());
-  const canApprove = Boolean(flujo?.fecha_propuesta && flujo.fecha_propuesta >= today && flujo.documentos_en && state.vigente);
-  const stageRow = "flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-3";
-  const assignment = state.configura && state.activa && <details open={flujo ? undefined : true} className="rounded-lg border bg-card p-3">
-      <summary className="cursor-pointer text-sm font-medium">Responsables por etapa</summary>
-      {people.isError && <p role="alert" className="mt-2 text-sm text-destructive">No se pudieron cargar los responsables.</p>}
-      <div className="my-3 grid gap-2 sm:grid-cols-2">
-        {(Object.keys(stages) as Stage[]).map(stage => <label key={stage} className="space-y-1 text-xs">
-          <span>{stages[stage]}</span>
-          <Select value={assigned[stage]} disabled={people.isPending || busy}
-            onValueChange={id => setAssigned(current => ({ ...current, [stage]: id }))}>
-            <SelectTrigger aria-label={stages[stage]}><SelectValue placeholder="Seleccionar" /></SelectTrigger>
-            <SelectContent>{people.data?.filter(person => stage !== "gerencia" || person.gerencia).map(person =>
-              <SelectItem key={person.id} value={person.id}>{person.nombre}{person.sucursal ? ` · ${person.sucursal}` : ""}</SelectItem>
-            )}</SelectContent>
-          </Select>
-        </label>)}
+  return <details className="rounded-lg border bg-card px-3 py-2">
+    <summary className="cursor-pointer text-xs font-medium"><Settings2 className="mr-1 inline size-4" />Ajustes de administrador</summary>
+    <form className="mt-3 space-y-2" onSubmit={event => {
+      event.preventDefault();
+      save(mode === "fecha" ? "comercial" : mode, { etapa: stage, cuenta: account === "default" ? "" : account, motivo: reason, fecha: date });
+    }}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Select value={mode} onValueChange={value => setMode(value as typeof mode)}>
+          <SelectTrigger aria-label="Cambio administrativo"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="devolver">Volver a una etapa</SelectItem>
+            <SelectItem value="responsable">Cambiar responsable</SelectItem>
+            <SelectItem value="fecha">Cambiar fecha</SelectItem>
+          </SelectContent>
+        </Select>
+        {mode === "fecha" ? <Input aria-label="Nueva fecha de entrega" type="date" value={date} onChange={e => setDate(e.target.value)} required /> :
+          <Select value={stage} onValueChange={value => setStage(value as Step)}>
+            <SelectTrigger aria-label="Etapa"><SelectValue /></SelectTrigger>
+            <SelectContent>{deliverySteps.map(step => <SelectItem key={step.id} value={step.id}>{step.label}</SelectItem>)}</SelectContent>
+          </Select>}
       </div>
-      <Button size="sm" disabled={busy || Object.values(assigned).some(value => !value)}
-        onClick={() => save("configurar", assigned)}>Guardar responsables</Button>
-    </details>;
-  return <div className="space-y-3">
-    {!flujo && assignment}
-    {flujo ? <div className="divide-y rounded-lg border bg-card">
-      <section className={stageRow}>
-        {stageTitle("comercial", Boolean(flujo.fecha_propuesta))}
-        {owns("comercial") ? <div className="flex min-w-0 flex-wrap gap-2">
-          <Input aria-label="Fecha propuesta de entrega" type="date" value={date} onChange={e => setDate(e.target.value)} className="w-auto" />
-          <Button size="sm" disabled={busy || !date || date === flujo.fecha_propuesta} onClick={() => save("proponer", { fecha: date })}>Guardar fecha</Button>
-        </div> : <p className="text-xs text-muted-foreground">{flujo.fecha_propuesta ? deliveryTaskDate(flujo.fecha_propuesta) : "Sin fecha propuesta"}</p>}
-      </section>
-      <section className={stageRow}>
-        {stageTitle("administracion", Boolean(flujo.documentos_en))}
-        {owns("administracion") && !flujo.documentos_en && <Button size="sm" disabled={busy || !flujo.fecha_propuesta}
-          onClick={() => save("documentos")}>Aprobar documentación</Button>}
-      </section>
-      <section className={stageRow}>
-        {stageTitle("servicios", state.vigente)}
-        <div className="min-w-0 space-y-2">
-          <p className="text-xs text-muted-foreground">{state.chasis ? `${os.total} OS registradas para este chasis` : "Falta identificar el chasis"}</p>
-          {os.bloqueantes.length > 0 && <details className="text-xs text-destructive">
-            <summary className="cursor-pointer font-medium">{os.bloqueantes.length} OS sin cerrar</summary>
-            <ul className="mt-1 space-y-1">{os.bloqueantes.map(o => <li key={o.numero}>OS {o.numero} · {o.estado}</li>)}</ul>
-          </details>}
-          {flujo.servicios_en && !state.vigente && <p className="text-xs text-destructive">Servicios requiere una nueva validación.</p>}
-          {owns("servicios") && !state.vigente && <Button size="sm" disabled={busy || !flujo.fecha_propuesta || !state.chasis || os.bloqueantes.length > 0}
-            onClick={() => save("servicios")}>Confirmar máquina lista</Button>}
-        </div>
-      </section>
-      <section className={stageRow}>
-        {stageTitle("gerencia", state.autorizada)}
-        {owns("gerencia") && <div className="min-w-0 space-y-2">
-          {!state.autorizada && <Button size="sm" disabled={busy || !canApprove} onClick={() => save("aprobar")}>Autorizar entrega</Button>}
-          {flujo.fecha_propuesta && <details className="space-y-2">
-          <summary className="cursor-pointer text-xs text-muted-foreground"><RotateCcw className="mr-1 inline size-3" />Devolver para corrección</summary>
-          <Select value={returnedStage} onValueChange={stage => setReturnedStage(stage as typeof returnedStage)}>
-            <SelectTrigger aria-label="Etapa a corregir"><SelectValue placeholder="Elegir etapa" /></SelectTrigger>
-            <SelectContent>{nextStages.map(stage => <SelectItem key={stage} value={stage}>{stages[stage]}</SelectItem>)}</SelectContent>
-          </Select>
-          <Textarea aria-label="Motivo de devolución" placeholder="Motivo de devolución" rows={2} value={reason} onChange={e => setReason(e.target.value)} />
-          <Button variant="outline" size="sm" disabled={busy || !returnedStage || !reason.trim()}
-            onClick={() => save("devolver", { etapa: returnedStage, motivo: reason.trim() })}>Devolver</Button>
-          </details>}
-        </div>}
-      </section>
-    </div> : <p className="text-sm text-muted-foreground">Flujo de aprobación sin iniciar.</p>}
-    {flujo && assignment}
-    {!!state.historial.length && <details className="rounded-lg border p-3">
-      <summary className="cursor-pointer text-sm font-medium">Historial</summary>
-      <ul className="mt-2 space-y-2 text-xs">
-        {state.historial.map(h => <li key={h.id}>
-          {actionLabels[h.accion]} · {h.actor_nombre} · {new Date(h.registrado_en).toLocaleString("es-PY", { timeZone: "America/Asuncion" })}
-          {h.motivo && <p className="text-muted-foreground">{h.motivo}</p>}
-        </li>)}
+      {mode === "responsable" && <Select value={account} onValueChange={setAccount}>
+        <SelectTrigger aria-label="Responsable"><SelectValue /></SelectTrigger>
+        <SelectContent><SelectItem value="default">Responsable habitual</SelectItem>
+          {people.data?.map(person => <SelectItem key={person.id} value={person.id}>{person.nombre}</SelectItem>)}
+        </SelectContent>
+      </Select>}
+      {people.isError && mode === "responsable" && <p role="alert" className="text-xs text-destructive">No se pudieron cargar los responsables.</p>}
+      <Textarea rows={2} aria-label="Motivo del cambio" placeholder="Motivo del cambio" value={reason} required onChange={e => setReason(e.target.value)} />
+      <Button size="sm" variant="outline" disabled={busy || !reason.trim() || mode === "fecha" && (!date || !order.disponible)}>Guardar cambio</Button>
+    </form>
+  </details>;
+}
+
+function CurrentDelivery({ order, busy, save }: {
+  order: DeliveryDetail; busy: boolean; save: (action: Action,data: Record<string,string>) => void;
+}) {
+  const active = deliverySteps.find(step => step.id === order.etapa);
+  const [date,setDate] = useState(order.fecha ?? "");
+  const [reason,setReason] = useState("");
+  const substitute = Boolean(active && order.personas.admin && !order.personas[active.id].mio);
+  return <div className="space-y-4">
+    <Sequence stage={order.etapa} blocked={order.bloqueada} owners={order.personas} />
+    {!order.disponible && <p role="status" className="rounded-md border border-amber-200 p-3 text-sm text-amber-800">Hay unidades de la NP que aún no están disponibles para entrega.</p>}
+    {order.etapa === "autorizada" && <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-800"><ClipboardCheck className="mr-1 size-4" />Entrega autorizada</Badge>}
+    {order.control.bloqueada && <div className="space-y-2 rounded-lg border border-red-200 bg-card p-3">
+      <h3 className="text-sm font-semibold text-destructive">Bloqueos para Servicios</h3>
+      <ul className="space-y-1 text-xs">
+        {order.control.pendientes.map(p => <li key={p.id}>{pendingTypes[p.tipo] ?? p.tipo} · {p.pendiente}</li>)}
+        {order.control.maquinas.flatMap(m => m.chasis
+          ? m.os.map(o => <li key={`${m.id}:${o.numero}`}>{m.chasis} · OS {o.numero} · {o.estado}</li>)
+          : [<li key={m.id}>{m.modelo} · Falta identificar el chasis</li>])}
       </ul>
+    </div>}
+    {active && order.accion_mia && <form className="space-y-2 rounded-lg border bg-card p-3" onSubmit={event => {
+      event.preventDefault(); save(active.id, { fecha: date, motivo: reason });
+    }}>
+      {active.id === "comercial" && <Input aria-label="Fecha propuesta de entrega" type="date" className="max-w-56"
+        value={date} onChange={e => setDate(e.target.value)} required />}
+      {substitute && <Textarea rows={2} aria-label="Motivo de la intervención administrativa" placeholder="Motivo de la intervención administrativa"
+        value={reason} onChange={e => setReason(e.target.value)} required />}
+      <Button size="sm" disabled={busy || active.id === "comercial" && !date || substitute && !reason.trim()}>
+        {active.action}<ArrowRight className="ml-1 size-4" />
+      </Button>
+    </form>}
+    {order.personas.admin && <AdminControl order={order} busy={busy} save={save} />}
+    <details className="rounded-lg border bg-card px-3 py-2">
+      <summary className="cursor-pointer text-xs font-medium">Máquinas de la NP</summary>
+      <ul className="mt-2 divide-y text-xs">
+        {order.control.maquinas.map(m => <li key={m.id} className="flex justify-between gap-3 py-2"><span>{m.modelo}</span><span>{m.chasis ?? "Sin chasis"}</span></li>)}
+      </ul>
+    </details>
+    {order.historial.length > 0 && <details className="rounded-lg border bg-card px-3 py-2">
+      <summary className="cursor-pointer text-xs font-medium">Historial</summary>
+      <ul className="mt-2 divide-y text-xs">{order.historial.map(h => <li key={h.id} className="py-2">
+        <p>{actionNames[h.accion]} · {h.actor}</p>
+        <p className="text-muted-foreground">{new Date(h.fecha).toLocaleString("es-PY", { timeZone: "America/Asuncion" })}{h.motivo ? ` · ${h.motivo}` : ""}</p>
+      </li>)}</ul>
     </details>}
   </div>;
 }
 
-export function DeliveryApprovals({ unitId }: { unitId: string }) {
+export function DeliveryApprovals({ operationId }: { operationId: string }) {
+  const { user } = useAuth();
   const client = useQueryClient();
-  const key = ["machine-delivery-approval", unitId] as const;
-  const query = useQuery({
+  const key = ["machine-delivery-np",user?.id,operationId] as const;
+  const order = useQuery({
     queryKey: key, refetchInterval: 30_000,
     queryFn: async () => {
-      const { data, error } = await deliveryApprovalRpc("maquinaria_ver_aprobacion_entrega", { p_unidad: unitId });
+      const {data,error} = await rpc("maquinaria_ver_entrega_np", {p_operacion: operationId});
       if (error || !data) throw error ?? new Error("No se pudo cargar la entrega");
       return data;
     },
   });
   const mutation = useMutation({
-    mutationFn: async ({ action, datos, unitId, version }: { action: Action; datos?: Record<string, string>; unitId: string; version: number | null }) => {
-      const { data, error } = await deliveryApprovalRpc("maquinaria_guardar_aprobacion_entrega", {
-        p_unidad: unitId, p_accion: action, p_version: version, p_datos: datos ?? {},
+    mutationFn: async ({action,data,version}: {action: Action; data: Record<string,string>; version: number | null}) => {
+      const {data: updated,error} = await rpc("maquinaria_guardar_entrega_np", {
+        p_operacion: operationId,p_accion: action,p_version: version,p_datos: data,
       });
-      if (error) throw error;
-      return data;
+      if (error || !updated) throw error ?? new Error("No se pudo guardar la entrega");
+      return updated;
     },
-    onSuccess: (data, input) => {
-      client.setQueryData(["machine-delivery-approval", input.unitId], data);
-      void client.invalidateQueries({ queryKey: ["machine-delivery-approval-orders"] });
+    onSuccess: updated => {
+      client.setQueryData(key,updated);
+      void client.invalidateQueries({queryKey:["machine-delivery-np-inbox"]});
       toast.success("Entrega actualizada");
     },
-    onError: (error, input) => {
+    onError: error => {
       toast.error(error.message);
-      void client.invalidateQueries({ queryKey: ["machine-delivery-approval", input.unitId] });
+      void order.refetch();
     },
   });
-  return <div className="space-y-3">
-    {query.isPending && <p role="status" className="text-sm text-muted-foreground">Cargando aprobación…</p>}
-    {query.isError && <div role="alert" className="space-y-2 text-sm text-destructive">
-      <p>{query.error.message}</p><Button size="sm" variant="outline" onClick={() => void query.refetch()}>Reintentar</Button>
-    </div>}
-    {query.data && !query.isError && <ApprovalSteps key={`${unitId}:${query.data.flujo?.version}`} state={query.data}
-      busy={mutation.isPending} save={(action, datos) => mutation.mutate({ action, datos, unitId, version: query.data.flujo?.version ?? null })} />}
+  if (order.isPending) return <p role="status" className="text-sm text-muted-foreground">Cargando entrega…</p>;
+  if (order.isError) return <div role="alert" className="space-y-2 text-sm text-destructive">
+    <p>{order.error.message}</p><Button size="sm" variant="outline" onClick={() => void order.refetch()}>Reintentar</Button>
   </div>;
+  return <section className="space-y-3">
+    <div><h2 className="text-base font-semibold">{order.data.np} · {order.data.cliente}</h2>
+      <p className="text-xs text-muted-foreground">{order.data.modelos}</p></div>
+    <CurrentDelivery key={`${order.data.version}:${order.data.etapa}`} order={order.data} busy={mutation.isPending}
+      save={(action,data) => mutation.mutate({action,data,version:order.data.version})} />
+  </section>;
 }

@@ -2484,6 +2484,9 @@ function OperationDrawer({ operationId, billingSnapshot, initialTab = "resumen",
               <DetailValue label="Unidades" value={detail.unidades} />
               {detail.lines.length > 1 && <DetailValue label={valueSummaryLabel} value={formatMoneyTotals(detailValueTotals)} />}
             </KeyValueGrid>
+            {hasSectionAccess("entregas.aprobaciones") && operationId && <Button asChild size="sm" variant="link" className="px-0">
+              <Link to={`/entregas?pedido=${operationId}`}>Ver aprobación de entrega</Link>
+            </Button>}
           </DetailSection>
           <DetailSection card icon={<FileText className="h-3.5 w-3.5" />} title="Facturación">{invoices.length ? <div className="divide-y">{invoices.map((invoice, index) => <KeyValueGrid key={`${invoice.numero}-${invoice.fecha}-${index}`} className="py-3 first:pt-0"><KeyValueItem label="Valor" value={formatMoney(invoice.valor, invoice.moneda)} empty="—" /><KeyValueItem label="Número" value={invoice.numero} empty="—" mono /><KeyValueItem label="Fecha" value={invoice.fecha ? formatDate(invoice.fecha) : null} empty="—" /></KeyValueGrid>)}</div> : <div className="rounded-lg bg-muted/40 px-3 py-2.5 text-[11px] text-muted-foreground">Sin factura confirmada</div>}</DetailSection>
           <DetailSection title="Máquinas"><div className="space-y-2">{detail.lines.map((line: any) => {
@@ -2517,12 +2520,7 @@ function OperationDrawer({ operationId, billingSnapshot, initialTab = "resumen",
                 </div>
                 {lineUnits.length > 0 && (
                   <div className="mt-3 space-y-3 border-t pt-3">
-                    {lineUnits.map((unit: any) => <div key={unit.id}>
-                      <OperationChassisValue unit={unit} linkedImport={detail.imports.find((item) => item.unidad_id === unit.id)} canEdit={canEditChasis && !isConcludedHistorical && detail.estado !== 'CANCELADA'} onSaved={() => { detailQuery.refetch(); onChanged(); }} />
-                      {hasSectionAccess("entregas.aprobaciones") && <Button asChild size="sm" variant="link" className="px-0">
-                        <Link to={`/entregas?unidad=${unit.id}`}>Ver aprobación de entrega</Link>
-                      </Button>}
-                    </div>)}
+                    {lineUnits.map((unit: any) => <OperationChassisValue key={unit.id} unit={unit} linkedImport={detail.imports.find((item) => item.unidad_id === unit.id)} canEdit={canEditChasis && !isConcludedHistorical && detail.estado !== 'CANCELADA'} onSaved={() => { detailQuery.refetch(); onChanged(); }} />)}
                   </div>
                 )}
                 <OperationLineValue line={line} units={lineUnits} canEdit={canEditChasis && !["CANCELADA", "CERRADA"].includes(detail.estado) && !isConcludedHistorical} onSaved={() => { detailQuery.refetch(); onChanged(); }} />
