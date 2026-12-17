@@ -30,6 +30,12 @@ describe("matriz de permisos", () => {
     expect(firstAccessibleRoute(["servicios"], ["jefatura"], false, ["servicios.flota"])).toBe("/servicios/flota");
   });
 
+  it("permite entrar a Entregas con su sección específica y sin acceso a Parque", () => {
+    expect(firstAccessibleRoute([], ["operativo"], false, ["entregas.aprobaciones"])).toBe("/entregas");
+    expect(firstAccessibleRoute(["entregas"], ["operativo"], false)).toBe("/sin-acceso");
+    expect(firstAccessibleRoute(["parque"], ["operativo"], false, ["parque.operaciones"])).toBe("/parque-operaciones");
+  });
+
   it("no publica las vistas retiradas como secciones funcionales", () => {
     const sectionIds = SECTION_ROUTES.map((section) => section.id);
     expect(sectionIds).not.toContain("servicios.agenda");

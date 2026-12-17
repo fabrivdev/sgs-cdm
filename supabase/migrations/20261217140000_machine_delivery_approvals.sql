@@ -1,5 +1,11 @@
 BEGIN;
 
+INSERT INTO public.modulos (id,nombre,activo) VALUES ('entregas','Entregas',true)
+ON CONFLICT (id) DO UPDATE SET nombre=EXCLUDED.nombre, activo=true;
+INSERT INTO public.app_secciones (id,modulo_id,nombre,orden,activo)
+VALUES ('entregas.aprobaciones','entregas','Aprobaciones de entrega',10,true)
+ON CONFLICT (id) DO UPDATE SET nombre=EXCLUDED.nombre, activo=true;
+
 CREATE TABLE public.maquinaria_aprobaciones_entrega (
   unidad_id uuid PRIMARY KEY REFERENCES public.maquinaria_unidades_operacion(id) ON DELETE CASCADE,
   comercial_id uuid NOT NULL REFERENCES public.profiles(id),
@@ -30,6 +36,62 @@ ALTER TABLE public.maquinaria_aprobaciones_entrega ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.maquinaria_aprobaciones_entrega_historial ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.maquinaria_aprobaciones_entrega, public.maquinaria_aprobaciones_entrega_historial FROM PUBLIC, anon, authenticated;
 
+CREATE FUNCTION public.maquinaria_acceso_aprobaciones_entrega()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT auth.uid() IS NOT NULL AND public.has_section_access(auth.uid(),'entregas.aprobaciones') IS TRUE;
+$$;
+
+CREATE FUNCTION public.maquinaria_gestiona_aprobaciones_entrega()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT public.maquinaria_acceso_aprobaciones_entrega() AND (
+    public.has_role(auth.uid(),'admin'::public.app_role)
+    OR public.has_role(auth.uid(),'superadmin'::public.app_role)
+    OR public.has_role(auth.uid(),'jefatura'::public.app_role)
+  );
+$$;
+
+CREATE FUNCTION public.maquinaria_es_responsable_aprobacion_entrega(p_unidad uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.maquinaria_aprobaciones_entrega f
+    JOIN public.profiles p ON p.id IN (f.comercial_id,f.administracion_id,f.servicios_id,f.gerencia_id)
+    WHERE f.unidad_id=p_unidad AND p.activo AND coalesce(p.auth_user_id,p.id)=auth.uid()
+  );
+$$;
+
+CREATE FUNCTION public.maquinaria_responsables_aprobacion_entrega()
+RETURNS TABLE (id uuid,nombre text,sucursal text,gerencia boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT p.id,p.nombre,p.sucursal::text,
+    public.has_role(p.id,'gerencia'::public.app_role) OR public.has_role(u.id,'gerencia'::public.app_role)
+  FROM public.profiles p JOIN auth.users u ON u.id=coalesce(p.auth_user_id,p.id)
+  WHERE public.maquinaria_gestiona_aprobaciones_entrega() AND p.activo
+    AND public.has_section_access(u.id,'entregas.aprobaciones')
+  ORDER BY p.nombre,p.id;
+$$;
+
+CREATE FUNCTION public.maquinaria_listar_aprobaciones_entrega(p_busqueda text DEFAULT '',p_unidad uuid DEFAULT NULL)
+RETURNS TABLE (id uuid,operacion_id uuid,np_numero text,cliente text,modelo text,chasis text,fecha date)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  WITH acceso AS (
+    SELECT public.maquinaria_gestiona_aprobaciones_entrega() AS gestiona
+    WHERE public.maquinaria_acceso_aprobaciones_entrega()
+  ), propias AS (
+    SELECT id FROM public.profiles WHERE activo AND coalesce(auth_user_id,id)=auth.uid()
+  )
+  SELECT u.id,o.id,o.np_numero::text,o.cliente_nombre,l.modelo,u.chasis,f.fecha_propuesta
+  FROM acceso x CROSS JOIN public.maquinaria_unidades_operacion u
+  JOIN public.maquinaria_operacion_lineas l ON l.id=u.linea_id
+  JOIN public.maquinaria_operaciones o ON o.id=l.operacion_id
+  LEFT JOIN public.maquinaria_aprobaciones_entrega f ON f.unidad_id=u.id
+  WHERE (p_unidad IS NULL OR u.id=p_unidad)
+    AND (x.gestiona OR EXISTS (SELECT 1 FROM propias p WHERE p.id IN (f.comercial_id,f.administracion_id,f.servicios_id,f.gerencia_id)))
+    AND (f.unidad_id IS NOT NULL OR (o.estado<>'CANCELADA' AND u.estado<>'CANCELADA'))
+    AND strpos(lower(concat_ws(' ',o.np_numero,o.cliente_nombre,l.modelo,u.chasis)),lower(coalesce(btrim(p_busqueda),''))) > 0
+  ORDER BY CASE WHEN f.fecha_propuesta >= (now() AT TIME ZONE 'America/Asuncion')::date THEN 0 ELSE 1 END,
+    f.fecha_propuesta ASC NULLS LAST,o.np_fecha DESC NULLS LAST,u.id;
+$$;
+
 CREATE FUNCTION public.maquinaria_control_os_entrega(p_chasis text)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   WITH ordenes AS (
@@ -57,8 +119,9 @@ DECLARE
   control jsonb;
   vigente boolean;
 BEGIN
-  IF public.maquinaria_acceso_pendientes_entrega() IS NOT TRUE THEN
-    RAISE EXCEPTION 'Sin acceso a Operaciones' USING ERRCODE = '42501';
+  IF NOT public.maquinaria_acceso_aprobaciones_entrega()
+    OR NOT (public.maquinaria_gestiona_aprobaciones_entrega() OR public.maquinaria_es_responsable_aprobacion_entrega(p_unidad)) THEN
+    RAISE EXCEPTION 'Sin acceso a esta entrega' USING ERRCODE = '42501';
   END IF;
   SELECT * INTO STRICT unidad FROM public.maquinaria_unidades_operacion WHERE id = p_unidad;
   SELECT o.* INTO STRICT orden FROM public.maquinaria_operaciones o
@@ -70,7 +133,7 @@ BEGIN
   RETURN jsonb_build_object(
     'flujo', CASE WHEN flujo.unidad_id IS NULL THEN NULL ELSE to_jsonb(flujo) - 'firma_os' END,
     'activa', orden.estado <> 'CANCELADA' AND unidad.estado <> 'CANCELADA',
-    'configura', public.maquinaria_puede_gestionar_flujo(),
+    'configura', public.maquinaria_gestiona_aprobaciones_entrega(),
     'vigente', vigente, 'autorizada', orden.estado <> 'CANCELADA' AND unidad.estado <> 'CANCELADA'
       AND flujo.aprobada_en IS NOT NULL AND coalesce(vigente,false),
     'chasis', unidad.chasis, 'os', control - 'firma',
@@ -101,8 +164,9 @@ DECLARE
   motivo text;
   ahora timestamptz := clock_timestamp();
 BEGIN
-  IF public.maquinaria_acceso_pendientes_entrega() IS NOT TRUE THEN
-    RAISE EXCEPTION 'Sin acceso a Operaciones' USING ERRCODE = '42501';
+  IF NOT public.maquinaria_acceso_aprobaciones_entrega()
+    OR NOT (public.maquinaria_gestiona_aprobaciones_entrega() OR public.maquinaria_es_responsable_aprobacion_entrega(p_unidad)) THEN
+    RAISE EXCEPTION 'Sin acceso a esta entrega' USING ERRCODE = '42501';
   END IF;
   SELECT p.* INTO STRICT actor FROM public.profiles p
     WHERE p.activo AND coalesce(p.auth_user_id,p.id) = auth.uid()
@@ -119,12 +183,13 @@ BEGIN
     RAISE EXCEPTION 'La aprobación cambió. Actualizá la ficha e intentá otra vez';
   END IF;
   IF p_accion = 'configurar' THEN
-    IF public.maquinaria_puede_gestionar_flujo() IS NOT TRUE THEN RAISE EXCEPTION 'Sin permiso para asignar responsables' USING ERRCODE = '42501'; END IF;
+    IF NOT public.maquinaria_gestiona_aprobaciones_entrega() THEN RAISE EXCEPTION 'Sin permiso para asignar responsables' USING ERRCODE = '42501'; END IF;
     ids := ARRAY[(p_datos->>'comercial')::uuid,(p_datos->>'administracion')::uuid,
       (p_datos->>'servicios')::uuid,(p_datos->>'gerencia')::uuid];
     IF (SELECT count(*) FROM unnest(ids) x(id) JOIN public.profiles p ON p.id = x.id
-      JOIN auth.users u ON u.id = coalesce(p.auth_user_id,p.id) WHERE p.activo) <> 4 THEN
-      RAISE EXCEPTION 'Seleccioná una cuenta activa para cada etapa';
+      JOIN auth.users u ON u.id = coalesce(p.auth_user_id,p.id)
+      WHERE p.activo AND public.has_section_access(u.id,'entregas.aprobaciones')) <> 4 THEN
+      RAISE EXCEPTION 'Cada responsable debe tener una cuenta activa con acceso a Entregas';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = ids[4]
       AND (public.has_role(p.id,'gerencia'::public.app_role)
@@ -208,9 +273,16 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.maquinaria_control_os_entrega(text),
+  public.maquinaria_acceso_aprobaciones_entrega(),
+  public.maquinaria_gestiona_aprobaciones_entrega(),
+  public.maquinaria_es_responsable_aprobacion_entrega(uuid),
+  public.maquinaria_listar_aprobaciones_entrega(text,uuid),
+  public.maquinaria_responsables_aprobacion_entrega(),
   public.maquinaria_ver_aprobacion_entrega(uuid),
   public.maquinaria_guardar_aprobacion_entrega(uuid,text,bigint,jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.maquinaria_ver_aprobacion_entrega(uuid),
+  public.maquinaria_listar_aprobaciones_entrega(text,uuid),
+  public.maquinaria_responsables_aprobacion_entrega(),
   public.maquinaria_guardar_aprobacion_entrega(uuid,text,bigint,jsonb) TO authenticated;
 
 COMMIT;

@@ -1205,7 +1205,7 @@ export default function Admin() {
             )}
             {Array.from(new Set(sections.map((section) => section.modulo_id))).map((moduleId) => (
               <section key={moduleId} className="rounded-xl border p-3">
-                <div className="mb-2 text-[12px] font-semibold">{moduleId === "admin" ? "Administración" : MODULO_LABELS[moduleId as Modulo] ?? moduleId}</div>
+                <div className="mb-2 text-[12px] font-semibold">{moduleId === "admin" ? "Administración" : moduleId === "entregas" ? "Entregas" : MODULO_LABELS[moduleId as Modulo] ?? moduleId}</div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {sections.filter((section) => section.modulo_id === moduleId).map((section) => {
                     const active = sectionUser ? sectionsForProfile(sectionUser).includes(section.id) : false;

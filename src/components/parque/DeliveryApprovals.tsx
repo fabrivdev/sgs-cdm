@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
-import { deliveryTaskDate, deliveryTaskRpc } from "@/lib/machineDeliveryTasks";
+import { deliveryTaskDate } from "@/lib/machineDeliveryTasks";
 
 const stages = {
   comercial: "Comercial", administracion: "Administración",
@@ -13,7 +13,6 @@ const stages = {
 };
 type Stage = keyof typeof stages;
 type Action = "configurar" | "proponer" | "documentos" | "servicios" | "aprobar" | "devolver";
-type Unit = { id: string; label: string };
 type Approval = {
   flujo: null | (Record<`${Stage}_id`, string> & {
     version: number; fecha_propuesta: string | null; propuesta_en: string | null;
@@ -27,6 +26,10 @@ type Approval = {
 const deliveryApprovalRpc = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_ver_aprobacion_entrega" | "maquinaria_guardar_aprobacion_entrega",
     args: Record<string, unknown>) => PromiseLike<{ data: Approval | null; error: Error | null }>;
+const approvalPeopleRpc = supabase.rpc.bind(supabase) as unknown as
+  (name: "maquinaria_responsables_aprobacion_entrega") => PromiseLike<{
+    data: { id: string; nombre: string; sucursal: string | null; gerencia: boolean }[] | null; error: Error | null;
+  }>;
 const actionLabels: Record<Action, string> = {
   configurar: "Asignó responsables", proponer: "Propuso fecha", documentos: "Aprobó documentación",
   servicios: "Confirmó máquina lista", aprobar: "Autorizó la entrega", devolver: "Devolvió para corrección",
@@ -42,9 +45,9 @@ function ApprovalSteps({ state, busy, save }: {
     queryKey: ["machine-delivery-approval-people"],
     enabled: state.configura && state.activa,
     queryFn: async () => {
-      const { data, error } = await deliveryTaskRpc("maquinaria_pendientes_responsables_v2");
+      const { data, error } = await approvalPeopleRpc("maquinaria_responsables_aprobacion_entrega");
       if (error) throw error;
-      return (data ?? []).filter(person => person.tiene_cuenta);
+      return data ?? [];
     },
   });
   const [date, setDate] = useState(flujo?.fecha_propuesta ?? "");
@@ -73,7 +76,7 @@ function ApprovalSteps({ state, busy, save }: {
           <select className={selectStyle} value={assigned[stage]} disabled={people.isPending || busy}
             onChange={e => setAssigned(current => ({ ...current, [stage]: e.target.value }))}>
             <option value="">Seleccionar</option>
-            {people.data?.map(person => <option key={person.id} value={person.id}>{person.nombre}{person.sucursal ? ` · ${person.sucursal}` : ""}</option>)}
+            {people.data?.filter(person => stage !== "gerencia" || person.gerencia).map(person => <option key={person.id} value={person.id}>{person.nombre}{person.sucursal ? ` · ${person.sucursal}` : ""}</option>)}
           </select>
         </label>)}
       </div>
@@ -133,15 +136,13 @@ function ApprovalSteps({ state, busy, save }: {
   </div>;
 }
 
-export function DeliveryApprovals({ units }: { units: Unit[] }) {
-  const [selected, setSelected] = useState<string>();
-  const unit = units.find(item => item.id === selected) ?? units[0];
+export function DeliveryApprovals({ unitId }: { unitId: string }) {
   const client = useQueryClient();
-  const key = ["machine-delivery-approval", unit?.id] as const;
+  const key = ["machine-delivery-approval", unitId] as const;
   const query = useQuery({
-    queryKey: key, enabled: Boolean(unit), refetchInterval: 30_000,
+    queryKey: key, refetchInterval: 30_000,
     queryFn: async () => {
-      const { data, error } = await deliveryApprovalRpc("maquinaria_ver_aprobacion_entrega", { p_unidad: unit.id });
+      const { data, error } = await deliveryApprovalRpc("maquinaria_ver_aprobacion_entrega", { p_unidad: unitId });
       if (error || !data) throw error ?? new Error("No se pudo cargar la entrega");
       return data;
     },
@@ -156,6 +157,7 @@ export function DeliveryApprovals({ units }: { units: Unit[] }) {
     },
     onSuccess: (data, input) => {
       client.setQueryData(["machine-delivery-approval", input.unitId], data);
+      void client.invalidateQueries({ queryKey: ["machine-delivery-approval-orders"] });
       toast.success("Entrega actualizada");
     },
     onError: (error, input) => {
@@ -163,12 +165,8 @@ export function DeliveryApprovals({ units }: { units: Unit[] }) {
       void client.invalidateQueries({ queryKey: ["machine-delivery-approval", input.unitId] });
     },
   });
-  if (!unit) return <p className="text-sm text-muted-foreground">El pedido todavía no tiene unidades.</p>;
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <select aria-label="Unidad para aprobación de entrega" className={`${selectStyle} max-w-sm`} value={unit.id} onChange={e => setSelected(e.target.value)}>
-        {units.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-      </select>
       {query.data && <Badge variant={query.data.autorizada ? "secondary" : "outline"}>
         {!query.data.activa ? "Anulada" : query.data.autorizada ? "Entrega autorizada" : "Entrega pendiente de autorización"}
       </Badge>}
@@ -177,7 +175,7 @@ export function DeliveryApprovals({ units }: { units: Unit[] }) {
     {query.isError && <div role="alert" className="space-y-2 text-sm text-destructive">
       <p>{query.error.message}</p><Button size="sm" variant="outline" onClick={() => void query.refetch()}>Reintentar</Button>
     </div>}
-    {query.data && !query.isError && <ApprovalSteps key={`${unit.id}:${query.data.flujo?.version}`} state={query.data}
-      busy={mutation.isPending} save={(action, datos) => mutation.mutate({ action, datos, unitId: unit.id, version: query.data.flujo?.version ?? null })} />}
+    {query.data && !query.isError && <ApprovalSteps key={`${unitId}:${query.data.flujo?.version}`} state={query.data}
+      busy={mutation.isPending} save={(action, datos) => mutation.mutate({ action, datos, unitId, version: query.data.flujo?.version ?? null })} />}
   </div>;
 }

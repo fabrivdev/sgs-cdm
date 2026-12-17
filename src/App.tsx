@@ -30,6 +30,7 @@ const ParqueMapa = lazy(() => import("./pages/ParqueMapa"));
 const StockProyectado = lazy(() => import("./pages/StockProyectado"));
 const MaquinariaOperaciones = lazy(() => import("./pages/MaquinariaOperaciones"));
 const MisPendientesEntrega = lazy(() => import("./pages/MisPendientesEntrega"));
+const MaquinariaEntregas = lazy(() => import("./pages/MaquinariaEntregas"));
 const Trabajos = lazy(() => import("./pages/Trabajos"));
 const Repuestos = lazy(() => import("./pages/Repuestos"));
 const RepuestosAnalisis = lazy(() => import("./pages/RepuestosAnalisis"));
@@ -164,6 +165,10 @@ const App = () => (
                       <MaquinariaOperaciones />
                     </ProtectedRoute>
                   }
+                />
+                <Route
+                  path="/entregas"
+                  element={<ProtectedRoute requireSection="entregas.aprobaciones"><MaquinariaEntregas /></ProtectedRoute>}
                 />
                 <Route
                   path="/parque-importaciones"

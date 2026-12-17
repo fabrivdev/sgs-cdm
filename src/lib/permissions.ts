@@ -16,6 +16,7 @@ export const SECTION_ROUTES = [
   { id: "parque.stock_proyectado", module: "parque", route: "/parque-stock-proyectado" },
   { id: "parque.operaciones", module: "parque", route: "/parque-operaciones" },
   { id: "parque.importaciones", module: "parque", route: "/parque-importaciones" },
+  { id: "entregas.aprobaciones", module: "entregas", route: "/entregas" },
   { id: "repuestos.ventas", module: "repuestos", route: "/repuestos/ventas" },
   { id: "repuestos.historico", module: "repuestos", route: "/repuestos/historico" },
   { id: "repuestos.stock", module: "repuestos", route: "/repuestos" },
@@ -37,7 +38,7 @@ export type SectionKey = (typeof SECTION_ROUTES)[number]["id"] | "servicios.dash
 
 export function sectionsFromLegacyModules(modules: readonly string[], roles: readonly Role[] = []) {
   const sections = SECTION_ROUTES
-    .filter((section) => !["servicios.controles_maquinas", "repuestos.historico"].includes(section.id) && section.module !== "mercado" && modules.includes(section.module))
+    .filter((section) => !["servicios.controles_maquinas", "repuestos.historico", "entregas.aprobaciones"].includes(section.id) && section.module !== "mercado" && modules.includes(section.module))
     .map((section) => section.id);
   if (roles.includes("admin") || roles.includes("superadmin")) {
     sections.push("admin.usuarios", "admin.importaciones", "admin.parametros");

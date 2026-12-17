@@ -120,6 +120,12 @@ const navGroups: NavGroup[] = [
     ],
   },
   {
+    modulo: "entregas",
+    label: "Entregas",
+    icon: ClipboardList,
+    items: [{ to: "/entregas", label: "Aprobaciones", icon: ClipboardList, section: "entregas.aprobaciones" }],
+  },
+  {
     modulo: "repuestos",
     label: "Repuestos",
     icon: Package,
@@ -225,7 +231,8 @@ export function AppLayout({ children, preview }: { children?: React.ReactNode; p
     ...(canSubmitInvoice(roles, hasSectionAccess("servicios.flota")) ? [{to:"/servicios/flota/cargar-factura",label:"Cargar factura",icon:ClipboardList,section:"servicios.flota" as const}] : []),
   ] : canSubmitInvoice(roles, hasSectionAccess("servicios.flota")) ? [{to:"/servicios/flota",label:"Cargar factura",icon:ClipboardList,section:"servicios.flota"}] : [];
   const visibleGroups = [...navGroups, {id:"flota",modulo:"servicios",label:"Flota",icon:CarFront,items:fleetItems}]
-    .filter((group) => preview ? group.modulo === preview.modulo : hasModuloAccess(group.modulo))
+    .filter((group) => preview ? group.modulo === preview.modulo : group.modulo === "entregas"
+      ? hasSectionAccess("entregas.aprobaciones") : hasModuloAccess(group.modulo))
     .map((group) => ({
       ...group,
       items: preview ? group.items : group.items.filter((it) => hasSectionAccess(it.section) && !(it.managementOnly && !can("servicios:analizar")) && !(it.adminOnly && !isAdmin)),
