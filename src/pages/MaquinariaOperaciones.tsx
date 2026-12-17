@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { CancelMachineOrderDialog } from '@/components/parque/CancelMachineOrderDialog';
 import { DeliveryTasks } from "@/components/parque/DeliveryTasks";
+import { SaleInvoiceButton, type SaleInvoiceLink } from "@/components/parque/SaleInvoiceButton";
 import { deliveryTaskKey } from "@/lib/machineDeliveryTasks";
 import { useSectionTable } from "@/components/exports/useSectionTable";
 import { SectionActionsMenu } from "@/components/exports/SectionActionsMenu";
@@ -366,7 +367,6 @@ type LinkSuggestionRow = {
   recurso_id: string; chasis: string; modelo: string | null; marca: string | null;
   ubicacion: string | null; motivo: string;
 };
-type SaleInvoiceLink = { documento_id: string; unidad_operacion_id: string };
 type OperationDetail = OrderRow & { estado: string; unidades: number; documentos: number; requiere_importacion: boolean; valor_acordado?: number | null; valor_facturado?: number | null; moneda_valor?: string | null; unidades_facturadas?: number; lines: any[]; units: any[]; stock: StockAssignmentRow[]; imports: ImportAssignmentRow[]; suggestions: LinkSuggestionRow[]; docs: any[]; invoiceLinks: SaleInvoiceLink[]; importation?: any };
 
 const blankLine = (n = 1): DraftLine => ({
@@ -635,49 +635,6 @@ async function uploadEvidence(file: File, operationId: string, type: MachineDocu
   previousPaths.forEach((previousPath: string) => machineDocumentCache.delete(previousPath));
   const document = result.data;
   return document;
-}
-
-async function linkSaleInvoice(documentId: string, unitIds: string[]) {
-  const { error } = await db.rpc("maquinaria_vincular_factura_venta", {
-    p_documento_id: documentId,
-    p_unidad_ids: unitIds,
-  });
-  if (error) throw error;
-}
-
-async function uploadSaleInvoice(file: File, operationId: string, unitIds: string[]) {
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) throw new Error("Sesión no válida");
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]+/g, "-");
-  const path = `${auth.user.id}/${operationId}/facturas/${crypto.randomUUID()}-${safeName}`;
-  const { error: storageError } = await supabase.storage.from("maquinaria-documentos").upload(path, file, { contentType: file.type });
-  if (storageError) throw storageError;
-  const savedAt = new Date().toISOString();
-  const { data: document, error: documentError } = await db.from("maquinaria_documentos").insert({
-    operacion_id: operationId,
-    tipo: "FACTURA_VENTA",
-    archivo_nombre: file.name,
-    storage_path: path,
-    mime_type: file.type,
-    tamano_bytes: file.size,
-    estado_extraccion: "REVISADO",
-    datos_extraidos: {},
-    revisado_por: auth.user.id,
-    revisado_en: savedAt,
-    creado_en: savedAt,
-    actualizado_en: savedAt,
-  }).select("id").single();
-  if (documentError) {
-    await supabase.storage.from("maquinaria-documentos").remove([path]);
-    throw documentError;
-  }
-  try {
-    await linkSaleInvoice(document.id, unitIds);
-  } catch (error) {
-    await db.from("maquinaria_documentos").delete().eq("id", document.id);
-    await supabase.storage.from("maquinaria-documentos").remove([path]);
-    throw error;
-  }
 }
 
 async function deleteSaleInvoiceDocument(document: StoredMachineDocument) {
@@ -1360,62 +1317,6 @@ function AttachOrderDocumentButton({ operationId, type, label, onUploaded, compa
       {busy ? <LoaderCircle className={cn("h-3.5 w-3.5 animate-spin", !compact && "mr-1.5")} /> : <Upload className={cn("h-3.5 w-3.5", !compact && "mr-1.5")} />}{!compact && (busy ? "Subiendo..." : label)}
     </Button>
   </>;
-}
-
-function SaleInvoiceButton({ operationId, units, lines, links, documentId, onSaved, compact = false }: {
-  operationId: string;
-  units: any[];
-  lines: any[];
-  links: SaleInvoiceLink[];
-  documentId?: string;
-  onSaved: () => void;
-  compact?: boolean;
-}) {
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [open, setOpen] = useState(false);
-  const [file, setFile] = useState<File | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const occupied = new Set(links.filter(link => link.documento_id !== documentId).map(link => link.unidad_operacion_id));
-  const current = new Set(links.filter(link => link.documento_id === documentId).map(link => link.unidad_operacion_id));
-  const available = units.filter(unit => !occupied.has(unit.id));
-  const reset = (nextOpen: boolean) => {
-    setOpen(nextOpen);
-    if (nextOpen) setSelected([...current]);
-    else { setFile(null); setSelected([]); }
-  };
-  const save = async () => {
-    if (!selected.length || (!documentId && !file)) return;
-    setBusy(true);
-    try {
-      if (documentId) await linkSaleInvoice(documentId, selected);
-      else await uploadSaleInvoice(file!, operationId, selected);
-      toast.success(documentId ? "Factura asignada a la máquina" : "Factura agregada");
-      reset(false);
-      onSaved();
-    } catch (error: any) {
-      toast.error(error?.message ?? "No se pudo registrar la factura");
-    } finally {
-      setBusy(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  };
-  const actionLabel = documentId ? "Asignar máquina a factura" : "Adjuntar factura";
-  return <Dialog open={open} onOpenChange={reset}>
-    <Button type="button" variant={compact || documentId ? "ghost" : "outline"} size={compact ? "icon" : "sm"} className={compact ? "h-8 w-8" : undefined} aria-label={compact ? actionLabel : undefined} title={compact ? actionLabel : undefined} disabled={!available.length} onClick={() => reset(true)}>
-      <Paperclip className={cn("h-3.5 w-3.5", !compact && "mr-1.5")} />{!compact && (documentId ? "Asignar máquina" : "Adjuntar factura")}
-    </Button>
-    <DialogContent className="max-w-lg">
-      <DialogHeader><DialogTitle>{documentId ? "Asignar factura" : "Nueva factura"}</DialogTitle><DialogDescription>Seleccioná únicamente las máquinas incluidas en esta factura.</DialogDescription></DialogHeader>
-      {!documentId && <div className="space-y-1.5"><Label>Archivo</Label><input ref={fileRef} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden" onChange={event => setFile(event.target.files?.[0] ?? null)} /><Button type="button" variant="outline" className="w-full justify-start" onClick={() => fileRef.current?.click()}><Upload className="mr-2 h-4 w-4" />{file?.name ?? "Seleccionar PDF o imagen"}</Button></div>}
-      <div className="space-y-2"><Label>Máquinas facturadas</Label>{available.map(unit => {
-        const line = lines.find(candidate => candidate.id === unit.linea_id);
-        const checked = selected.includes(unit.id);
-        return <label key={unit.id} className="flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-sm"><input type="checkbox" checked={checked} onChange={() => setSelected(value => checked ? value.filter(id => id !== unit.id) : [...value, unit.id])} /><span className="min-w-0"><span className="block font-medium">{line?.modelo || line?.producto || "Máquina"}</span><span className="block text-[11px] text-muted-foreground">Unidad {unit.numero_unidad}{unit.chasis ? ` · Ch. ${unit.chasis}` : ""}</span></span></label>;
-      })}</div>
-      <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => reset(false)}>Cancelar</Button><Button onClick={save} disabled={busy || !selected.length || (!documentId && !file)}>{busy ? "Guardando..." : "Guardar"}</Button></div>
-    </DialogContent>
-  </Dialog>;
 }
 
 function DeleteDocumentButton({ documentLabel, onDelete, compact = false, description, confirmationLabel }: { documentLabel: string; onDelete: () => Promise<void>; compact?: boolean; description?: string; confirmationLabel?: string }) {

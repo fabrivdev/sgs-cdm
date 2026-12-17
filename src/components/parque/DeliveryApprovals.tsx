@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Check, Circle, ClipboardCheck, Settings2 } from "lucide-react";
+import { ArrowRight, Check, Circle, ClipboardCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,7 +47,7 @@ const pendingTypes: Record<string, string> = {
   REPUESTOS: "Repuestos", SERVICIOS: "Servicios", ADMINISTRACION: "Administración", LOGISTICA: "Logística", OTROS: "Otros",
 };
 
-function Sequence({ stage, blocked, owners }: { stage: DeliveryOrder["etapa"]; blocked?: boolean; owners?: DeliveryDetail["personas"] }) {
+function Sequence({ stage, blocked, owners }: { stage: DeliveryOrder["etapa"] | null; blocked?: boolean; owners?: DeliveryDetail["personas"] }) {
   const current = stage === "autorizada" ? deliverySteps.length : deliverySteps.findIndex(step => step.id === stage);
   return <ol className={cn("flex min-w-0 items-center",owners && "grid gap-1 sm:grid-cols-4")} aria-label="Secuencia de aprobación">
     {deliverySteps.map((step, index) => {
@@ -72,7 +72,7 @@ function Sequence({ stage, blocked, owners }: { stage: DeliveryOrder["etapa"]; b
     })}
   </ol>;
 }
-export function DeliveryProgress({ row }: { row: Pick<DeliveryOrder,"etapa" | "bloqueada"> }) {
+export function DeliveryProgress({ row }: { row: { etapa: DeliveryOrder["etapa"] | null; bloqueada: boolean } }) {
   return <Sequence stage={row.etapa} blocked={row.bloqueada} />;
 }
 export const deliveryStageLabel = (row: Pick<DeliveryOrder, "etapa">) =>
@@ -94,9 +94,9 @@ function AdminControl({ order, busy, save }: {
       return data ?? [];
     },
   });
-  return <details className="rounded-lg border bg-card px-3 py-2">
-    <summary className="cursor-pointer text-xs font-medium"><Settings2 className="mr-1 inline size-4" />Ajustes de administrador</summary>
-    <form className="mt-3 space-y-2" onSubmit={event => {
+  return <section className="space-y-3 rounded-lg border bg-card p-3">
+    <h3 className="text-sm font-semibold">Ajustes de la entrega</h3>
+    <form className="space-y-2" onSubmit={event => {
       event.preventDefault();
       save(mode === "fecha" ? "comercial" : mode, { etapa: stage, cuenta: account === "default" ? "" : account, motivo: reason, fecha: date });
     }}>
@@ -125,16 +125,17 @@ function AdminControl({ order, busy, save }: {
       <Textarea rows={2} aria-label="Motivo del cambio" placeholder="Motivo del cambio" value={reason} required onChange={e => setReason(e.target.value)} />
       <Button size="sm" variant="outline" disabled={busy || !reason.trim() || mode === "fecha" && (!date || !order.disponible)}>Guardar cambio</Button>
     </form>
-  </details>;
+  </section>;
 }
 
-function CurrentDelivery({ order, busy, save }: {
-  order: DeliveryDetail; busy: boolean; save: (action: Action,data: Record<string,string>) => void;
+function CurrentDelivery({ order, busy, save, editingSettings }: {
+  order: DeliveryDetail; busy: boolean; save: (action: Action,data: Record<string,string>) => void; editingSettings: boolean;
 }) {
   const active = deliverySteps.find(step => step.id === order.etapa);
   const [date,setDate] = useState(order.fecha ?? "");
   const [reason,setReason] = useState("");
   const substitute = Boolean(active && order.personas.admin && !order.personas[active.id].mio);
+  if (editingSettings && order.personas.admin) return <AdminControl order={order} busy={busy} save={save} />;
   return <div className="space-y-4">
     <Sequence stage={order.etapa} blocked={order.bloqueada} owners={order.personas} />
     {!order.disponible && <p role="status" className="rounded-md border border-amber-200 p-3 text-sm text-amber-800">Hay unidades de la NP que aún no están disponibles para entrega.</p>}
@@ -151,21 +152,17 @@ function CurrentDelivery({ order, busy, save }: {
     {active && order.accion_mia && <form className="space-y-2 rounded-lg border bg-card p-3" onSubmit={event => {
       event.preventDefault(); save(active.id, { fecha: date, motivo: reason });
     }}>
-      {active.id === "comercial" && <Input aria-label="Fecha propuesta de entrega" type="date" className="max-w-56"
-        value={date} onChange={e => setDate(e.target.value)} required />}
-      {substitute && <Textarea rows={2} aria-label="Motivo de la intervención administrativa" placeholder="Motivo de la intervención administrativa"
-        value={reason} onChange={e => setReason(e.target.value)} required />}
+      {active.id === "comercial" && <label className="block space-y-1 text-sm font-medium">
+        <span>Fecha de entrega</span><Input type="date" className="max-w-56" value={date} onChange={e => setDate(e.target.value)} required />
+      </label>}
+      {(substitute || active.id === "comercial") && <label className="block space-y-1 text-xs text-muted-foreground">
+        <span>{substitute ? "Motivo de la intervención administrativa" : "Nota (opcional)"}</span>
+        <Textarea rows={2} value={reason} onChange={e => setReason(e.target.value)} required={substitute} />
+      </label>}
       <Button size="sm" disabled={busy || active.id === "comercial" && !date || substitute && !reason.trim()}>
         {active.action}<ArrowRight className="ml-1 size-4" />
       </Button>
     </form>}
-    {order.personas.admin && <AdminControl order={order} busy={busy} save={save} />}
-    <details className="rounded-lg border bg-card px-3 py-2">
-      <summary className="cursor-pointer text-xs font-medium">Máquinas de la NP</summary>
-      <ul className="mt-2 divide-y text-xs">
-        {order.control.maquinas.map(m => <li key={m.id} className="flex justify-between gap-3 py-2"><span>{m.modelo}</span><span>{m.chasis ?? "Sin chasis"}</span></li>)}
-      </ul>
-    </details>
     {order.historial.length > 0 && <details className="rounded-lg border bg-card px-3 py-2">
       <summary className="cursor-pointer text-xs font-medium">Historial</summary>
       <ul className="mt-2 divide-y text-xs">{order.historial.map(h => <li key={h.id} className="py-2">
@@ -176,7 +173,9 @@ function CurrentDelivery({ order, busy, save }: {
   </div>;
 }
 
-export function DeliveryApprovals({ operationId }: { operationId: string }) {
+export function DeliveryApprovals({ operationId, editingSettings = false, onSettingsSaved }: {
+  operationId: string; editingSettings?: boolean; onSettingsSaved?: () => void;
+}) {
   const { user } = useAuth();
   const client = useQueryClient();
   const key = ["machine-delivery-np",user?.id,operationId] as const;
@@ -199,7 +198,9 @@ export function DeliveryApprovals({ operationId }: { operationId: string }) {
     onSuccess: updated => {
       client.setQueryData(key,updated);
       void client.invalidateQueries({queryKey:["machine-delivery-np-inbox"]});
+      void client.invalidateQueries({queryKey:["machine-delivery-units-inbox"]});
       toast.success("Entrega actualizada");
+      if (editingSettings) onSettingsSaved?.();
     },
     onError: error => {
       toast.error(error.message);
@@ -210,10 +211,6 @@ export function DeliveryApprovals({ operationId }: { operationId: string }) {
   if (order.isError) return <div role="alert" className="space-y-2 text-sm text-destructive">
     <p>{order.error.message}</p><Button size="sm" variant="outline" onClick={() => void order.refetch()}>Reintentar</Button>
   </div>;
-  return <section className="space-y-3">
-    <div><h2 className="text-base font-semibold">{order.data.np} · {order.data.cliente}</h2>
-      <p className="text-xs text-muted-foreground">{order.data.modelos}</p></div>
-    <CurrentDelivery key={`${order.data.version}:${order.data.etapa}`} order={order.data} busy={mutation.isPending}
-      save={(action,data) => mutation.mutate({action,data,version:order.data.version})} />
-  </section>;
+  return <CurrentDelivery key={`${order.data.version}:${order.data.etapa}`} order={order.data} busy={mutation.isPending}
+    editingSettings={editingSettings} save={(action,data) => mutation.mutate({action,data,version:order.data.version})} />;
 }

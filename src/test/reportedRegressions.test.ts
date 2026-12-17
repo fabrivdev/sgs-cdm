@@ -102,8 +102,9 @@ describe("reported production regressions", () => {
     expect(billingSql).toContain("maquinaria_facturas_venta_unidades");
     expect(billingSql).toContain("maquinaria_vincular_factura_venta");
     expect(ui).toContain("Factura sin máquina asignada");
-    expect(ui).toContain("Adjuntar factura");
-    expect(ui).toContain('rpc("maquinaria_vincular_factura_venta"');
+    const invoice = read("src/components/parque/SaleInvoiceButton.tsx");
+    expect(invoice).toContain("Adjuntar factura");
+    expect(invoice).toContain('linkInvoiceRpc("maquinaria_vincular_factura_venta"');
   });
 
   it("unifies reviewed MAESTRO E45 and E50 notation in every operational machine source", () => {
@@ -121,12 +122,13 @@ describe("reported production regressions", () => {
 
   it("uses the compact import-style actions for machine-order documents", () => {
     const ui = read("src/pages/MaquinariaOperaciones.tsx");
+    const invoice = read("src/components/parque/SaleInvoiceButton.tsx");
     expect(ui).toContain('<DocumentRow compactActions label="Nota de pedido"');
     expect(ui).toContain('<AttachOrderDocumentButton compact operationId={operationId}');
     expect(ui).toContain('<SaleInvoiceButton compact operationId={operationId}');
     expect(ui).toContain('<DeleteDocumentButton compact documentLabel="Nota de pedido"');
-    expect(ui).toContain('aria-label={compact ? actionLabel : undefined}');
-    expect(ui).toContain('className={compact ? "h-8 w-8" : undefined}');
+    expect(invoice).toContain('aria-label={compact ? actionLabel : undefined}');
+    expect(invoice).toContain('className={compact ? "h-8 w-8" : undefined}');
   });
 
   it("requires authorization before moving a returned machine from Park to Stock", () => {
