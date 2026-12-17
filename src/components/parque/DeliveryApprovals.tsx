@@ -75,7 +75,7 @@ function Sequence({ stage, blocked, owners }: { stage: DeliveryOrder["etapa"]; b
 export function DeliveryProgress({ row }: { row: DeliveryOrder }) {
   return <Sequence stage={row.etapa} blocked={row.bloqueada} />;
 }
-export const deliveryStageLabel = (row: DeliveryOrder) =>
+export const deliveryStageLabel = (row: Pick<DeliveryOrder, "etapa">) =>
   row.etapa === "autorizada" ? "Autorizada" : deliverySteps.find(step => step.id === row.etapa)?.label ?? "";
 
 function AdminControl({ order, busy, save }: {
