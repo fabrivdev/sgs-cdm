@@ -17,6 +17,7 @@ vi.mock("@/hooks/useAuth", () => ({
     user: mocks.user, isAdmin: false, hasSectionAccess: () => false, hasModuloAccess: () => false,
   }),
 }));
+vi.mock("@/lib/machineDeliveryTradeIn",()=>({useTradeInAlerts:()=>({query:{data:[]},seen:{mutate:vi.fn()}})}));
 vi.mock("@/lib/machineDeliveryDispatch", () => ({
   useDeliveryDispatchAlerts: () => ({ data: [] }), useConfirmDeliveryDispatch: () => ({ mutate: vi.fn() }),
 }));

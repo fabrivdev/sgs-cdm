@@ -6,6 +6,7 @@ import { FiltersBar } from "@/components/filters/FiltersBar";
 import { FilterMultiSelect } from "@/components/filters/FilterMultiSelect";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
 import { MobileRecord } from "@/components/lists/MobileRecord";
+import { DeliveryTaskOrigin } from "@/components/parque/DeliveryTaskOrigin";
 import { pendingTypes } from "@/components/parque/PendingIndicators";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -313,6 +314,7 @@ function DeliveryTaskEditor({ operationId, task, candidates, machines, onClose }
         </Button>}
       </div>
     </form>
+    {task && <DeliveryTaskOrigin task={task} canPlan={canPlan && Boolean(task.unidad_id)} onSaved={onClose} />}
     {task && <div className="border-t pt-2 text-xs">
       <h4 className="font-medium">Historial</h4>
       {history.isError ? <p role="alert">No se pudo cargar el historial.</p> : history.isPending ? <p>Cargando…</p> :

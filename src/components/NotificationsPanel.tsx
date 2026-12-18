@@ -11,6 +11,7 @@ import { MachineSaleNotificationDialog } from "@/components/parque/MachineSaleNo
 import { MachineStockReturnNotificationDialog } from "@/components/parque/MachineStockReturnNotificationDialog";
 import { deliveryTaskDate, deliveryTaskRpc, useDeliveryAssignmentAlerts, useDeliveryTasks } from "@/lib/machineDeliveryTasks";
 
+import { useTradeInAlerts } from "@/lib/machineDeliveryTradeIn";
 import { DeliveryDispatchAlerts } from "@/components/parque/DeliveryDispatchAlerts";
 import { useConfirmDeliveryDispatch, useDeliveryDispatchAlerts } from "@/lib/machineDeliveryDispatch";
 
@@ -38,6 +39,8 @@ export function NotificationsPanel({ count }: { count: number }) {
   const dispatch = useDeliveryDispatchAlerts(user?.id);
   const confirmDispatch = useConfirmDeliveryDispatch();
   const dispatchAlerts = dispatch.data ?? [];
+  const tradeIns = useTradeInAlerts(user?.id);
+  const tradeInAlerts = tradeIns.query.data ?? [];
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [serviceItems, setServiceItems] = useState<ServicioNotificacion[]>([]);
@@ -102,10 +105,10 @@ export function NotificationsPanel({ count }: { count: number }) {
     setMachineDialogOpen(true);
   };
 
-  const totalItems = serviceItems.length + appItems.length + deliveryAlerts.length + dispatchAlerts.length;
-  const badgeCount = count + deliveryAlerts.length + dispatchAlerts.length;
+  const totalItems = serviceItems.length + appItems.length + deliveryAlerts.length + dispatchAlerts.length + tradeInAlerts.length;
+  const badgeCount = count + deliveryAlerts.length + dispatchAlerts.length + tradeInAlerts.length;
   const unseenAppItems = appItems.filter((item) => !(item.visto_por ?? []).includes(user?.id ?? "")).length;
-  const unseenItems = serviceItems.length + unseenAppItems + assignmentAlerts.length + dispatchAlerts.length;
+  const unseenItems = serviceItems.length + unseenAppItems + assignmentAlerts.length + dispatchAlerts.length + tradeInAlerts.length;
   const isMachineSaleAlert = (notification: AppNotification | null) =>
     notification?.tipo === "venta_maquina_sin_parque"
     || notification?.tipo === "venta_maquina_reingreso";
@@ -145,6 +148,21 @@ export function NotificationsPanel({ count }: { count: number }) {
             <Button variant="ghost" size="sm" onClick={() => void dispatch.refetch()}>Reintentar</Button>
           </div>}
           <DeliveryDispatchAlerts alerts={dispatchAlerts} confirm={confirmDispatch.mutate} busy={confirmDispatch.isPending} />
+          {tradeInAlerts.length>0 && <ul className="max-h-60 divide-y overflow-y-auto border-y">
+            {tradeInAlerts.map(alert=><li key={alert.pendiente_id} className="space-y-1 px-2 py-2 text-xs">
+              <p className="font-semibold">Coordinar retoma</p>
+              <p className="break-words">{alert.origen_np} · {alert.origen_modelo} → {alert.destino_np}</p>
+              <p className="break-words text-muted-foreground">{[alert.hitos.fecha && "Fecha "+deliveryTaskDate(alert.hitos.fecha),
+                alert.hitos.documentos && "Documentación aprobada", alert.hitos.autorizada && "Entrega autorizada"].filter(Boolean).join(" · ")}</p>
+              <p className="break-words">{alert.pendiente}</p>
+              <div className="flex flex-wrap gap-1">
+                {hasSectionAccess("entregas.aprobaciones") && <Button size="sm" variant="outline" onClick={()=>{
+                  tradeIns.seen.mutate(alert);setOpen(false);navigate("/entregas?unidad="+alert.destino_unidad);
+                }}>Ver entrega dependiente</Button>}
+                <Button size="sm" variant="ghost" disabled={tradeIns.seen.isPending} onClick={()=>tradeIns.seen.mutate(alert)}>Marcar leído</Button>
+              </div>
+            </li>)}
+          </ul>}
           {loading ? (
             <div className="px-2 py-6 text-center text-[12px] text-muted-foreground">Cargando...</div>
           ) : totalItems === 0 ? (
