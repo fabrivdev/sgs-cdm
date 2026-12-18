@@ -43,6 +43,9 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   mocks.rpc.mockClear().mockImplementation(async (name, args) => {
     const unit = units.find(row => row.id === args.p_unidad);
     if (name === "maquinaria_marcas_bandeja_entregas") return { data: [{ marca: "CLAAS" }] };
+    if (name === "maquinaria_resumen_pendientes_entrega") return { data: [
+      { operacion_id: "np-id", tipo: "REPUESTOS", cantidad: 2, vencidos: 1 },
+    ] };
     if (name === "maquinaria_bandeja_entrega_unidades") return { data: units };
     if (name === "maquinaria_ver_entrega_fisica") return { data: { ...unit, registro: null, puede_registrar: false } };
     if (name === "maquinaria_ver_aprobacion_maquina") return { data: {
@@ -64,6 +67,13 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   expect(within(table).getByLabelText("1 de 4 controles listos")).toBeTruthy();
   expect(within(table).getByRole("cell", { name: "LEXION 7600" })).toBeTruthy();
   expect(within(table).getByRole("cell", { name: "CONVIO 1230" })).toBeTruthy();
+  const pendingButtons = await within(table).findAllByRole("button",{name:"2 pendientes de la NP"});
+  expect(pendingButtons).toHaveLength(2);
+  fireEvent.click(pendingButtons[0]);
+  expect(await screen.findByText("Pendientes abiertos de la NP")).toBeTruthy();
+  expect(screen.getByText("Repuestos")).toBeTruthy();
+  expect(screen.getByText("1 vencido")).toBeTruthy();
+  fireEvent.click(pendingButtons[0]);
   fireEvent.click(within(table).getByRole("button", { name: /abrir NP001 LEXION/i }));
 
   const panel = await screen.findByRole("dialog");

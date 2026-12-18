@@ -80,3 +80,14 @@ it("registra un pendiente nuevo como Sin iniciar", async () => {
     p_operacion_id: "pedido", p_id: null, p_estado: "SIN_INICIAR",
   })));
 });
+
+it("muestra la acción completa en la ficha de la NP y permite abrir la edición", async () => {
+  mount({ operationId: "pedido" });
+  const list = await screen.findByRole("list", { name: "Pendientes de la nota de pedido" });
+  expect(within(list).getByText("Accesorio de plataforma")).toBeTruthy();
+  expect(within(list).getByText("Confirmar llegada")).toBeTruthy();
+  expect(within(list).getByText("Ana Compras")).toBeTruthy();
+  expect(within(list).getByText("19/12/2026")).toBeTruthy();
+  fireEvent.click(within(list).getByRole("button", { name: /Editar pendiente/ }));
+  expect(await screen.findByRole("region", {name:"Detalle del pendiente"})).toBeTruthy();
+});

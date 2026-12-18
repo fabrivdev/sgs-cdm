@@ -7,6 +7,8 @@
 - **Máquina lista.** Juliana Beck puede aprobarla cuando la máquina esté disponible y se hayan resuelto sus OS y los pendientes compartidos de la NP. Documentación puede seguir pendiente.
 - **Autorización.** Diego Barreiro autoriza cuando hay fecha, documentación y preparación confirmadas para esa máquina. SIG comprueba la disponibilidad y que los controles de Servicios sigan vigentes.
 
+La casilla **Pendientes**, junto a Chasis, agrupa los pendientes abiertos de la NP por tipo. Muestra el total y resalta los vencidos. Como pertenecen a la NP, pueden verse en más de una de sus máquinas. En la ficha de la NP, cada pendiente muestra el título, la próxima acción, el responsable, el vencimiento y el semáforo sin recortar el texto.
+
 Los ajustes de administrador permiten reabrir un control con motivo. Al reabrirlo se invalida la autorización y se conservan los demás controles. Las observaciones y menciones quedan en el historial de la máquina. El selector de menciones incluye cuentas activas de SIG. La asignación de responsables y la consulta de la ficha requieren los permisos correspondientes.
 
 La autorización genera un aviso en la campana de Ángela Knorst para que marque **Enviado**. Puede registrar el despacho desde ese aviso. SIG verifica que la autorización siga vigente y guarda el envío por unidad. La autorización solo se confirma si se reconoce una cuenta activa única de Ángela. Para unidades ya autorizadas y sin evidencia de entrega o facturación, la migración crea el aviso si encuentra esa cuenta.

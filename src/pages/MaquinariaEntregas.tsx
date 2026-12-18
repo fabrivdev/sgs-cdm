@@ -7,6 +7,7 @@ import { FiltersBar, FilterSelect } from "@/components/filters/FiltersBar";
 import { PageHeader, PageShell } from "@/components/layout/AppPrimitives";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
 import { DeliveryApprovals, DeliveryProgress, type DeliveryChecks, type DeliveryOrder } from "@/components/parque/DeliveryApprovals";
+import { PendingIndicators, type DeliveryPendingSummary } from "@/components/parque/PendingIndicators";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,6 +55,7 @@ type DeliveryUnit = Omit<DeliveryOrder, "etapa" | "modelos" | "unidades"> & {
   operacion_id: string; modelo: string; chasis: string | null; numero: number;
   etapa: DeliveryOrder["etapa"] | null; stock: keyof typeof stockBadge;
   facturada: boolean; entregada_en: string | null; mes_facturacion_previsto: string | null; en_circuito: boolean; controles: DeliveryChecks | null; enviado_en: string | null;
+  pendingSummary?: DeliveryPendingSummary[]; pendingStatus?: "loading" | "unavailable";
 };
 type PhysicalDetail = DeliveryUnit & {
   registro: null | { fecha: string; mes_facturacion_previsto: string | null; version: number; retroactiva: boolean };
@@ -67,6 +69,9 @@ const inboxRpc = supabase.rpc.bind(supabase) as unknown as
 const brandsRpc = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_marcas_bandeja_entregas", args: { p_operacion: string | null }) =>
     PromiseLike<{ data: { marca: string }[] | null; error: Error | null }>;
+const pendingRpc = supabase.rpc.bind(supabase) as unknown as
+  (name: "maquinaria_resumen_pendientes_entrega", args: { p_unidades: string[] }) =>
+    PromiseLike<{ data: DeliveryPendingSummary[] | null; error: Error | null }>;
 const unitRpc = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_ver_entrega_fisica" | "maquinaria_guardar_entrega_fisica", args: Record<string, unknown>) =>
     PromiseLike<{ data: PhysicalDetail | null; error: Error | null }>;
@@ -96,6 +101,10 @@ const columns: CompactListColumn<DeliveryUnit>[] = [
   { key:"cliente",label:"Cliente",kind:"text",width:"w-[25%]",hiddenBelow:"lg",value:r=>r.cliente },
   { key:"maquina",label:"Máquina",kind:"text",width:"w-auto",value:r=>r.modelo,className:"font-medium" },
   { key:"chasis",label:"Chasis",kind:"text",width:"w-[130px]",hiddenBelow:"xl",value:r=>r.chasis },
+  { key:"pendientes",label:"Pendientes",kind:"text",width:"w-[84px] lg:w-[144px]",align:"center",
+    className:rightCell,headerClassName:rightCell,
+    value:r=>(r.pendingSummary?.reduce((sum,item)=>sum+item.cantidad,0) ?? 0)>0 ? "Con pendientes" : "—",
+    render:r=><PendingIndicators summary={r.pendingSummary} status={r.pendingStatus}/> },
   { key:"estado",label:"Estado",kind:"text",width:"w-[122px]",align:"center",className:rightCell,headerClassName:rightCell,value:statusLabel,render:r=><Availability row={r}/> },
   { key:"pasos",label:"Progreso",kind:"text",width:"w-[188px]",align:"center",className:rightCell,headerClassName:rightCell,value:r=>r.controles ? Object.values(r.controles).filter(c=>c==="listo").length+"/4" : "—",
     render:r=><div className="mx-auto max-w-[148px]"><DeliveryProgress checks={r.controles}/></div> },
@@ -104,8 +113,9 @@ const columns: CompactListColumn<DeliveryUnit>[] = [
 const mobileColumns: CompactListColumn<DeliveryUnit>[] = [
   {...columns[0],width:"w-[62px]"},
   {...columns[2],width:"w-auto",render:r=><span className="block truncate whitespace-nowrap">{r.modelo}</span>},
-  {...columns[4],width:"w-[74px]"},
-  {...columns[5],width:"w-[58px]"},
+  {...columns[4],label:"Pend.",width:"w-[47px]"},
+  {...columns[5],width:"w-[74px]"},
+  {...columns[6],width:"w-[56px] max-[359px]:hidden",className:"max-[359px]:hidden",headerClassName:"max-[359px]:hidden"},
 ];
 
 export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
@@ -220,7 +230,30 @@ export default function MaquinariaEntregas() {
     setSettings(false);
     setParams(current=>{const next=new URLSearchParams(current);next.delete("unidad");return next;},{replace:true});
   };
-  const rows = list.data?.slice(0,pageSize) ?? [];
+  const pageRows = list.data?.slice(0,pageSize) ?? [];
+  const pageUnits = pageRows.filter(row=>row.stock!=="anulada").map(row=>row.id).sort();
+  const pending = useQuery({
+    queryKey:["machine-delivery-pending-summary",user?.id,pageUnits],
+    enabled: Boolean(user?.id) && pageUnits.length>0,
+    refetchInterval:30_000,
+    queryFn:async()=>{
+      const {data,error}=await pendingRpc("maquinaria_resumen_pendientes_entrega",{p_unidades:pageUnits});
+      if(error) throw error;
+      return data ?? [];
+    },
+  });
+  const summaryByOrder = new Map<string,DeliveryPendingSummary[]>();
+  for (const entry of pending.data ?? []) {
+    const entries = summaryByOrder.get(entry.operacion_id) ?? [];
+    entries.push(entry);
+    summaryByOrder.set(entry.operacion_id,entries);
+  }
+  const pendingStatus: DeliveryUnit["pendingStatus"] = pending.isError ? "unavailable" : pending.isPending ? "loading" : undefined;
+  const rows = pageRows.map<DeliveryUnit>(row=>({
+    ...row,
+    pendingSummary:row.stock==="anulada" ? undefined : summaryByOrder.get(row.operacion_id),
+    pendingStatus:row.stock==="anulada" || pending.data ? undefined : pendingStatus,
+  }));
   const panelHeader = <>
     <div className="min-w-0">
       <h2 className="break-words text-base font-semibold">{detail ? `${detail.np} · ${detail.modelo}` : "Entrega de máquina"}</h2>

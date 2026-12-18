@@ -40,7 +40,7 @@ try {
     CREATE TABLE public.maquinaria_unidades_operacion(id uuid PRIMARY KEY,linea_id uuid,numero_unidad integer,chasis text,estado text);
     CREATE TABLE public.maquinaria_documentos(id uuid PRIMARY KEY,operacion_id uuid,tipo text);
     CREATE TABLE public.maquinaria_facturas_venta_unidades(documento_id uuid,unidad_operacion_id uuid);
-    CREATE TABLE public.maquinaria_pendientes_entrega(id uuid PRIMARY KEY,operacion_id uuid,pendiente text,tipo text,estado text,resuelto_en timestamptz);
+    CREATE TABLE public.maquinaria_pendientes_entrega(id uuid PRIMARY KEY,operacion_id uuid,pendiente text,tipo text,estado text,resuelto_en timestamptz,vencimiento date);
     CREATE TABLE public.ordenes_servicio_importadas(nro_chasis text,os_numero text,situacion_os text,fecha_cierre_os date);
     CREATE TABLE public.parque_stock_maquinas(chasis text,saldo_actual integer,unidad_operacion_id uuid,importado_en timestamptz);
     CREATE TABLE public.maquinaria_importacion_unidades(unidad_id uuid,activa boolean,ata date,estado_fuente text,chasis text,actualizado_en timestamptz);
@@ -56,6 +56,7 @@ try {
     "20261217180000_machine_delivery_hide_invoiced_inbox.sql", "20261218100000_machine_delivery_unit_approval_flow.sql",
     "20261218110000_machine_delivery_parallel_checks_dispatch.sql",
     "20261218120000_machine_delivery_inbox_filters.sql",
+    "20261218130000_machine_delivery_pending_indicators.sql",
   ]) await db.exec(await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8"));
 
   await db.exec(`
@@ -124,10 +125,20 @@ try {
   await assert.rejects(stage(transit), /Sin acceso/);
   await assert.rejects(save(ready, "servicios"), /Solo el responsable/);
 
-  await db.exec(`INSERT INTO public.maquinaria_pendientes_entrega VALUES ('${id(30)}','${id(10)}','Falta pieza','REPUESTOS','PENDIENTE',NULL)`);
+  await db.exec(`INSERT INTO public.maquinaria_pendientes_entrega VALUES ('${id(30)}','${id(10)}','Falta pieza','REPUESTOS','PENDIENTE',NULL,current_date-2),
+    ('${id(31)}','${id(10)}','Cerrado','SERVICIOS','RESUELTO',now(),current_date),
+    ('${id(32)}','${id(11)}','Otro pedido','LOGISTICA','PENDIENTE',NULL,current_date)`);
+  const pendingSummary = units => rows("SELECT * FROM public.maquinaria_resumen_pendientes_entrega($1::uuid[])", [units]);
+  await as(mentioned);
+  assert.deepEqual(await pendingSummary([ready,transit,ambiguous]), [
+    { operacion_id: id(10), tipo: "REPUESTOS", cantidad: 1, vencidos: 1 },
+  ]);
+  await as(admin);
+  assert.equal((await pendingSummary([ready,transit])).length, 1);
   await as(service);
   await assert.rejects(save(ready, "servicios"), /pendientes de la NP/);
   await db.exec("UPDATE public.maquinaria_pendientes_entrega SET estado='RESUELTO',resuelto_en=now()");
+  assert.deepEqual(await pendingSummary([ready,transit]), []);
   await db.exec("INSERT INTO public.ordenes_servicio_importadas VALUES ('READY-01','OS-01','Abierta',NULL)");
   await assert.rejects(save(ready, "servicios"), /OS de esta máquina/);
   await db.exec("UPDATE public.ordenes_servicio_importadas SET situacion_os='Cerrada' WHERE os_numero='OS-01'");

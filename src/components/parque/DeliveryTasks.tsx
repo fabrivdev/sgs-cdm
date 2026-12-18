@@ -6,6 +6,8 @@ import { FiltersBar } from "@/components/filters/FiltersBar";
 import { FilterMultiSelect } from "@/components/filters/FilterMultiSelect";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
 import { MobileRecord } from "@/components/lists/MobileRecord";
+import { pendingTypes } from "@/components/parque/PendingIndicators";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,6 +56,39 @@ const columns: CompactListColumn<DeliveryTask>[] = [
     value: signalLabel, render: task => <Signal task={task} /> },
 ];
 
+function OrderPendingCard({ task, focused, onOpen }: {task:DeliveryTask; focused:boolean; onOpen:()=>void}) {
+  const {icon:Icon,label:type} = pendingTypes[task.tipo];
+  const ActionIcon = task.editable ? Pencil : Eye;
+  return <Card className={focused ? "border-primary/60 bg-primary/5" : undefined}>
+    <CardHeader className="flex-row items-start justify-between gap-3 space-y-0 pb-2">
+      <div className="min-w-0 space-y-0.5">
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon className="size-3.5 shrink-0" aria-hidden />{type}</span>
+        <CardTitle className="break-words">{task.pendiente}</CardTitle>
+      </div>
+      <Button type="button" variant="ghost" size="icon" className="size-9 shrink-0"
+        aria-label={(task.editable ? "Editar pendiente" : "Ver pendiente")+" · "+task.pendiente} onClick={onOpen}>
+        <ActionIcon className="size-4" />
+      </Button>
+    </CardHeader>
+    <CardContent>
+      <dl className="space-y-2 text-sm">
+        <div><dt className="text-xs text-muted-foreground">Próxima acción</dt>
+          <dd className="whitespace-pre-wrap break-words">{task.proxima_accion}</dd>
+        </div>
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-t pt-2">
+          <div className="min-w-0"><dt className="text-xs text-muted-foreground">Responsable</dt>
+            <dd className="break-words">{task.responsable_nombre ?? "Sin responsable"}</dd>
+          </div>
+          <div><dt className="text-xs text-muted-foreground">Vencimiento</dt>
+            <dd className="whitespace-nowrap tabular-nums">{deliveryTaskDate(task.vencimiento)}</dd>
+          </div>
+          <div><dt className="sr-only">Semáforo</dt><dd><Signal task={task} /></dd></div>
+        </div>
+      </dl>
+    </CardContent>
+  </Card>;
+}
+
 export function DeliveryTasks({ operationId, cancelled, focusedId, onOpenOrder, personal = false }: {
   operationId?: string; cancelled?: boolean; focusedId?: string; onOpenOrder?: (task: DeliveryTask) => void; personal?: boolean;
 }) {
@@ -63,6 +98,10 @@ export function DeliveryTasks({ operationId, cancelled, focusedId, onOpenOrder, 
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<DeliveryTask | "nuevo" | null>(null);
   const openedFromAlert = useRef<string>();
+  const editorPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) editorPanel.current?.scrollIntoView?.({block:"nearest"});
+  }, [selected]);
   useEffect(() => {
     if ((!operationId && !personal) || !focusedId || openedFromAlert.current === focusedId) return;
     const focused = query.data?.find(task => task.id === focusedId);
@@ -105,13 +144,16 @@ export function DeliveryTasks({ operationId, cancelled, focusedId, onOpenOrder, 
         </SelectContent>
       </Select>
     </FiltersBar>}
-    {selected && (selected !== "nuevo" || operationId) && <DeliveryTaskEditor key={selected === "nuevo" ? "nuevo" : selected.id}
+    {selected && (selected !== "nuevo" || operationId) && <div ref={editorPanel}><DeliveryTaskEditor key={selected === "nuevo" ? "nuevo" : selected.id}
       operationId={selected === "nuevo" ? operationId! : selected.operacion_id}
       task={selected === "nuevo" ? undefined : selected} candidates={operationId ? query.data ?? [] : []}
-      onClose={() => setSelected(null)} />}
-    <CompactListTable
+      onClose={() => setSelected(null)} /></div>}
+    {operationId ? (status ? <Card className="p-4 text-sm text-muted-foreground">{status}</Card> :
+      <ul className="space-y-2" aria-label="Pendientes de la nota de pedido">
+        {rows.map(task => <li key={task.id}><OrderPendingCard task={task} focused={task.id===focusedId} onOpen={()=>inspect(task)} /></li>)}
+      </ul>) : <CompactListTable
       label="Pendientes de entrega" rows={rows} id={task => task.id} status={status}
-      columns={operationId ? columns.slice(1) : columns} maxVisibleRows={20}
+      columns={columns} maxVisibleRows={20}
       mobileColumns={[{ ...taskColumn, width: "w-auto", render: task => <MobileRecord
         primary={task.pendiente}
         secondary={<><span className="block">{task.proxima_accion}</span><span className="block">{[!operationId && task.np_numero, task.responsable_nombre ?? "Sin responsable", deliveryTaskDate(task.vencimiento)].filter(Boolean).join(" · ")}</span></>}
@@ -123,7 +165,7 @@ export function DeliveryTasks({ operationId, cancelled, focusedId, onOpenOrder, 
         onClick={() => inspect(task)}>
         {onOpenOrder || !task.editable ? <Eye className="size-4" /> : <Pencil className="size-4" />}
       </Button> }}
-    />
+    />}
   </div>;
 }
 
@@ -185,6 +227,9 @@ function DeliveryTaskEditor({ operationId, task, candidates, onClose }: {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [deliveryTaskKey] }),
         queryClient.invalidateQueries({ queryKey: ["machine-delivery-task-history"] }),
+        queryClient.invalidateQueries({ queryKey: ["machine-delivery-pending-summary"] }),
+        queryClient.invalidateQueries({ queryKey: ["machine-delivery-units-inbox"] }),
+        queryClient.invalidateQueries({ queryKey: ["machine-delivery-unit-approval"] }),
       ]);
       toast.success("Pendiente guardado");
       onClose();
