@@ -42,6 +42,7 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   ];
   mocks.rpc.mockClear().mockImplementation(async (name, args) => {
     const unit = units.find(row => row.id === args.p_unidad);
+    if (name === "maquinaria_marcas_bandeja_entregas") return { data: [{ marca: "CLAAS" }] };
     if (name === "maquinaria_bandeja_entrega_unidades") return { data: units };
     if (name === "maquinaria_ver_entrega_fisica") return { data: { ...unit, registro: null, puede_registrar: false } };
     if (name === "maquinaria_ver_aprobacion_maquina") return { data: {

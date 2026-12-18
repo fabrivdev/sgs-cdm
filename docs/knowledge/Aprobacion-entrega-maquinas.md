@@ -1,6 +1,6 @@
 # Aprobación de entrega de máquinas
 
-**Entregas → Aprobaciones** muestra una fila por máquina y un indicador de cuatro controles. Cada control tiene su propio estado. El panel de detalle es lateral en escritorio y se abre desde abajo en el teléfono. Los responsables aparecen dentro del detalle. El menú de tres puntos contiene Ajustes, Máquinas de la NP y el enlace a la Nota de pedido para quienes tienen permiso de Parque → Operaciones. La barra combina vista, disponibilidad, control pendiente y fecha prevista. Los filtros se aplican antes de paginar. Los vencimientos y los próximos siete días usan la fecha local de Paraguay.
+**Entregas → Aprobaciones** muestra una fila por máquina y un indicador de cuatro controles. Cada control tiene su propio estado. El panel de detalle es lateral en escritorio y se abre desde abajo en el teléfono. Los responsables aparecen dentro del detalle. El menú de tres puntos contiene Ajustes, Máquinas de la NP y el enlace a la Nota de pedido para quienes tienen permiso de Parque → Operaciones. La barra combina vista, disponibilidad, marca, control pendiente y fecha prevista. Los filtros se aplican antes de paginar. Los vencimientos y los próximos siete días usan la fecha local de Paraguay.
 
 - **Fecha prevista.** La registra un administrador de SIG con acceso a Entregas.
 - **Documentación.** Administración puede aprobarla incluso mientras la máquina está en tránsito. Por defecto, actúa un administrador con acceso a Entregas.

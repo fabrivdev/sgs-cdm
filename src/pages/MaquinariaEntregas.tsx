@@ -48,7 +48,7 @@ const dateOptions = [
   { value: "siete_dias", label: "Próximos 7 días" },
   { value: "vencida", label: "Fecha vencida" },
 ];
-const defaultFilters = { availability: "todas", check: "todas", date: "todas" };
+const defaultFilters = { brand: "todas", availability: "todas", check: "todas", date: "todas" };
 
 type DeliveryUnit = Omit<DeliveryOrder, "etapa" | "modelos" | "unidades"> & {
   operacion_id: string; modelo: string; chasis: string | null; numero: number;
@@ -62,8 +62,11 @@ type PhysicalDetail = DeliveryUnit & {
 const inboxRpc = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_bandeja_entrega_unidades", args: {
     p_busqueda: string; p_estado: string; p_desde: number; p_limite: number; p_operacion: string | null;
-    p_unidad?: null; p_disponibilidad?: string | null; p_control?: string | null; p_fecha?: string | null;
+    p_unidad?: null; p_disponibilidad?: string | null; p_control?: string | null; p_fecha?: string | null; p_marca?: string | null;
   }) => PromiseLike<{ data: DeliveryUnit[] | null; error: Error | null }>;
+const brandsRpc = supabase.rpc.bind(supabase) as unknown as
+  (name: "maquinaria_marcas_bandeja_entregas", args: { p_operacion: string | null }) =>
+    PromiseLike<{ data: { marca: string }[] | null; error: Error | null }>;
 const unitRpc = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_ver_entrega_fisica" | "maquinaria_guardar_entrega_fisica", args: Record<string, unknown>) =>
     PromiseLike<{ data: PhysicalDetail | null; error: Error | null }>;
@@ -175,6 +178,19 @@ export default function MaquinariaEntregas() {
       return data;
     },
   });
+  const brands = useQuery({
+    queryKey: ["machine-delivery-brands",user?.id,orderParam],
+    enabled: Boolean(user?.id),
+    queryFn: async () => {
+      const {data,error}=await brandsRpc("maquinaria_marcas_bandeja_entregas",{p_operacion:orderParam});
+      if(error) throw error;
+      return data ?? [];
+    },
+  });
+  const brandOptions = [
+    {value:"todas",label:"Todas"},
+    ...(brands.data ?? []).map(({marca})=>({value:marca,label:marca})),
+  ];
   const list = useQuery({
     queryKey:["machine-delivery-units-inbox",user?.id,view,term,page,orderParam,filters],refetchInterval:30_000,
     queryFn:async()=>{
@@ -186,6 +202,7 @@ export default function MaquinariaEntregas() {
           p_disponibilidad:filters.availability === "todas" ? null : filters.availability,
           p_control:filters.check === "todas" ? null : filters.check,
           p_fecha:filters.date === "todas" ? null : filters.date,
+          ...(filters.brand === "todas" ? {} : {p_marca:filters.brand}),
         } : {}),
       });
       if(error) throw error;
@@ -248,6 +265,8 @@ export default function MaquinariaEntregas() {
       <FilterSelect label="Vista" placeholder="Por entregar" value={view} options={views} onChange={value=>{setPage(0);setView(value);}}/>
       <FilterSelect label="Disponibilidad" placeholder="Todas" width="w-[164px]" value={filters.availability} options={availabilityOptions}
         onChange={value=>updateFilter("availability",value)}/>
+      <FilterSelect label="Marca" placeholder="Todas" width="w-[146px]" value={filters.brand} options={brandOptions}
+        onChange={value=>updateFilter("brand",value)}/>
       <FilterSelect label="Control" placeholder="Todos" width="w-[215px]" value={filters.check} options={checkOptions}
         onChange={value=>updateFilter("check",value)}/>
       <FilterSelect label="Entrega prevista" placeholder="Cualquier fecha" width="w-[174px]" value={filters.date} options={dateOptions}

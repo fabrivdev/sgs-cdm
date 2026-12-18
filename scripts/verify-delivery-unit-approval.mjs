@@ -36,7 +36,7 @@ try {
     CREATE TABLE public.profiles(id uuid PRIMARY KEY,auth_user_id uuid,nombre text,sucursal text,activo boolean);
     CREATE TABLE public.maquinaria_operaciones(id uuid PRIMARY KEY,np_numero text,cliente_nombre text,np_fecha date,
       comercial text,creado_por uuid,estado text);
-    CREATE TABLE public.maquinaria_operacion_lineas(id uuid PRIMARY KEY,operacion_id uuid,modelo text,producto text,datos_extraidos jsonb);
+    CREATE TABLE public.maquinaria_operacion_lineas(id uuid PRIMARY KEY,operacion_id uuid,modelo text,producto text,datos_extraidos jsonb,marca_nombre text,marca text);
     CREATE TABLE public.maquinaria_unidades_operacion(id uuid PRIMARY KEY,linea_id uuid,numero_unidad integer,chasis text,estado text);
     CREATE TABLE public.maquinaria_documentos(id uuid PRIMARY KEY,operacion_id uuid,tipo text);
     CREATE TABLE public.maquinaria_facturas_venta_unidades(documento_id uuid,unidad_operacion_id uuid);
@@ -68,10 +68,13 @@ try {
     INSERT INTO public.maquinaria_operaciones VALUES
       ('${id(10)}','NP0010','Cliente A',current_date,'Comercial','${seller}','ABASTECIMIENTO'),
       ('${id(11)}','NP0011','Cliente B',current_date,'Comercial','${seller}','ABASTECIMIENTO');
-    INSERT INTO public.maquinaria_operacion_lineas VALUES
+    INSERT INTO public.maquinaria_operacion_lineas(id,operacion_id,modelo,producto,datos_extraidos) VALUES
       ('${id(20)}','${id(10)}','LEXION',NULL,'{}'),('${id(21)}','${id(10)}','CONVIO',NULL,'{}'),
       ('${id(22)}','${id(11)}','PRINCESA TOP',NULL,'{"historico_pedido":{"factura_numero":"001-001-0001234"}}'),
       ('${id(23)}','${id(11)}','OTRO MODELO',NULL,'{"historico_pedido":{"factura_numero":"001-001-0001111"}}');
+    UPDATE public.maquinaria_operacion_lineas SET marca='CLAAS' WHERE modelo='LEXION';
+    UPDATE public.maquinaria_operacion_lineas SET marca='OTROS',marca_nombre=' Horsch ' WHERE modelo='CONVIO';
+    UPDATE public.maquinaria_operacion_lineas SET marca='STARA' WHERE modelo='PRINCESA TOP';
     INSERT INTO public.maquinaria_unidades_operacion VALUES
       ('${ready}','${id(20)}',1,'READY-01','DISPONIBLE'), ('${transit}','${id(21)}',1,'TRANSIT-01','EN_TRANSITO'),
       ('${historical}','${id(22)}',1,NULL,'DISPONIBLE'),
@@ -80,9 +83,9 @@ try {
   `);
 
   const inbox = (view = "vigentes") => rows("SELECT * FROM public.maquinaria_bandeja_entrega_unidades('', $1)", [view]);
-  const filtered = (availability = null, check = null, date = null, offset = 0, limit = 21) =>
-    rows("SELECT * FROM public.maquinaria_bandeja_entrega_unidades('', 'vigentes', $1, $2, NULL, NULL, $3, $4, $5)",
-      [offset, limit, availability, check, date]);
+  const filtered = (availability = null, check = null, date = null, offset = 0, limit = 21, brand = null) =>
+    rows("SELECT * FROM public.maquinaria_bandeja_entrega_unidades('', 'vigentes', $1, $2, NULL, NULL, $3, $4, $5, $6)",
+      [offset, limit, availability, check, date, brand]);
   await as(seller);
   await assert.rejects(save(ready, "comercial", { fecha: "2099-01-01" }), /Solo el responsable/);
   await as(admin);
@@ -99,6 +102,10 @@ try {
   assert.deepEqual((await filtered("transito", "bloqueada", "sin_fecha", 0, 1)).map(r => r.id), [transit]);
   assert.deepEqual(await filtered("transito", "bloqueada", "sin_fecha", 1, 1), []);
   assert.deepEqual(await filtered("transito", "documentos"), []);
+  assert.deepEqual((await filtered("transito","bloqueada","sin_fecha",0,1,"horsch")).map(r => r.id), [transit]);
+  assert.deepEqual(await filtered("transito",null,null,0,1,"CLAAS"), []);
+  assert.deepEqual((await rows("SELECT marca FROM public.maquinaria_marcas_bandeja_entregas($1)", [id(10)])).map(r => r.marca),
+    ["CLAAS","HORSCH"]);
   await assert.rejects(save(transit, "servicios", { motivo: "Prueba" }), /no está disponible/);
   await assert.rejects(save(ready, "gerencia", { motivo: "Prueba" }), /requisitos pendientes/);
   assert.equal((await save(ready, "comercial", { fecha: "2099-01-01" })).etapa, "documentos");
@@ -113,6 +120,7 @@ try {
   await as(mentioned);
   assert.deepEqual((await inbox()).map(r => r.id), [ready]);
   assert.deepEqual(await filtered("transito"), []);
+  assert.deepEqual((await rows("SELECT marca FROM public.maquinaria_marcas_bandeja_entregas()")).map(r => r.marca), ["CLAAS"]);
   await assert.rejects(stage(transit), /Sin acceso/);
   await assert.rejects(save(ready, "servicios"), /Solo el responsable/);
 

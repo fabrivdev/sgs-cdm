@@ -1,8 +1,29 @@
 BEGIN;
 
+CREATE OR REPLACE FUNCTION public.maquinaria_marca_filtro_entrega(p_marca_nombre text,p_marca text)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
+  SELECT upper(coalesce(nullif(btrim(p_marca_nombre),''),nullif(btrim(p_marca),'')))
+$$;
+
+CREATE OR REPLACE FUNCTION public.maquinaria_marcas_bandeja_entregas(p_operacion uuid DEFAULT NULL)
+RETURNS TABLE(marca text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
+  SELECT DISTINCT b.marca
+  FROM public.maquinaria_operacion_lineas l
+  CROSS JOIN LATERAL (SELECT public.maquinaria_marca_filtro_entrega(l.marca_nombre,l.marca::text) AS marca) b
+  WHERE public.maquinaria_acceso_aprobaciones_entrega()
+    AND (p_operacion IS NULL OR l.operacion_id=p_operacion)
+    AND b.marca IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM public.maquinaria_unidades_operacion u
+      WHERE u.linea_id=l.id AND public.maquinaria_puede_ver_entrega_unidad(u.id,l.operacion_id)
+    )
+  ORDER BY b.marca
+$$;
+
 CREATE OR REPLACE FUNCTION public.maquinaria_bandeja_entrega_unidades(
   p_busqueda text,p_estado text,p_desde integer,p_limite integer,p_unidad uuid,p_operacion uuid,
-  p_disponibilidad text,p_control text,p_fecha text
+  p_disponibilidad text,p_control text,p_fecha text,p_marca text
 )
 RETURNS TABLE (
   id uuid,operacion_id uuid,np text,cliente text,modelo text,chasis text,numero integer,
@@ -34,6 +55,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
     LEFT JOIN public.maquinaria_entrega_fisica e ON e.unidad_id=u.id
     WHERE (p_unidad IS NULL OR u.id=p_unidad)
       AND public.maquinaria_puede_ver_entrega_unidad(u.id,a.id)
+      AND (p_marca IS NULL OR public.maquinaria_marca_filtro_entrega(l.marca_nombre,l.marca::text)=upper(btrim(p_marca)))
       AND strpos(lower(concat_ws(' ',a.np_numero,a.cliente_nombre,l.modelo,l.producto,u.chasis)),lower(coalesce(btrim(p_busqueda),'')))>0
   ), facturas AS MATERIALIZED (
     SELECT f.unidad_id FROM public.maquinaria_facturas_entrega_unidad(
@@ -110,8 +132,26 @@ RETURNS TABLE (
   stock text,facturada boolean,entregada_en date,mes_facturacion_previsto date,controles jsonb,enviado_en timestamptz
 )
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
-  SELECT * FROM public.maquinaria_bandeja_entrega_unidades(p_busqueda,p_estado,p_desde,p_limite,p_unidad,p_operacion,NULL,NULL,NULL)
+  SELECT * FROM public.maquinaria_bandeja_entrega_unidades(p_busqueda,p_estado,p_desde,p_limite,p_unidad,p_operacion,NULL,NULL,NULL,NULL)
 $$;
+
+CREATE OR REPLACE FUNCTION public.maquinaria_bandeja_entrega_unidades(
+  p_busqueda text,p_estado text,p_desde integer,p_limite integer,p_unidad uuid,p_operacion uuid,
+  p_disponibilidad text,p_control text,p_fecha text
+)
+RETURNS TABLE (
+  id uuid,operacion_id uuid,np text,cliente text,modelo text,chasis text,numero integer,
+  fecha date,etapa text,bloqueada boolean,accion_mia boolean,responsable text,en_circuito boolean,
+  stock text,facturada boolean,entregada_en date,mes_facturacion_previsto date,controles jsonb,enviado_en timestamptz
+)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
+  SELECT * FROM public.maquinaria_bandeja_entrega_unidades(p_busqueda,p_estado,p_desde,p_limite,p_unidad,p_operacion,p_disponibilidad,p_control,p_fecha,NULL)
+$$;
+
+REVOKE ALL ON FUNCTION public.maquinaria_marca_filtro_entrega(text,text),public.maquinaria_marcas_bandeja_entregas(uuid),
+  public.maquinaria_bandeja_entrega_unidades(text,text,integer,integer,uuid,uuid,text,text,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.maquinaria_marcas_bandeja_entregas(uuid),
+  public.maquinaria_bandeja_entrega_unidades(text,text,integer,integer,uuid,uuid,text,text,text,text) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.maquinaria_bandeja_entrega_unidades(text,text,integer,integer,uuid,uuid,text,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.maquinaria_bandeja_entrega_unidades(text,text,integer,integer,uuid,uuid,text,text,text) TO authenticated;
