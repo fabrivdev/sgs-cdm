@@ -32,6 +32,9 @@ export type DeliveryTask = {
   bloqueada: boolean;
   requisitos: { id: string; pendiente: string; estado: DeliveryTaskState }[];
   puede_planificar: boolean;
+  unidad_id: string | null;
+  maquina: string | null;
+  chasis: string | null;
 };
 
 type TaskInput = {
@@ -39,7 +42,7 @@ type TaskInput = {
   p_proxima_accion: string; p_responsable_id: string | null; p_vencimiento: string;
   p_llegada_prevista: string | null; p_fecha_necesaria: string | null;
   p_referencia: string | null; p_estado: DeliveryTaskState; p_version: string | null;
-  p_tipo: DeliveryTaskType; p_requisitos: string[];
+  p_tipo: DeliveryTaskType; p_requisitos: string[]; p_unidad_id: string | null;
 };
 
 type TaskHistory = {
@@ -60,11 +63,11 @@ type TaskRpc = {
     range: (from: number, to: number) => PromiseLike<{ data: DeliveryAssignmentAlert[] | null; error: Error | null }>;
   };
   (name: "maquinaria_marcar_aviso_asignacion_entrega_visto", args: { p_id: string }): PromiseLike<{ error: Error | null }>;
-  (name: "maquinaria_listar_pendientes_entrega_v2", args: { p_operacion_id: string | null; p_avisos: boolean; p_personales: boolean }): {
+  (name: "maquinaria_listar_pendientes_entrega_v3", args: { p_operacion_id: string | null; p_avisos: boolean; p_personales: boolean }): {
     range: (from: number, to: number) => PromiseLike<{ data: DeliveryTask[] | null; error: Error | null }>;
   };
   (name: "maquinaria_pendientes_responsables_v2"): PromiseLike<{ data: { id: string; nombre: string; sucursal: string | null; tiene_cuenta: boolean }[] | null; error: Error | null }>;
-  (name: "maquinaria_guardar_pendiente_entrega_v2", args: TaskInput): PromiseLike<{ data: string | null; error: Error | null }>;
+  (name: "maquinaria_guardar_pendiente_entrega_v3", args: TaskInput): PromiseLike<{ data: string | null; error: Error | null }>;
   (name: "maquinaria_historial_pendiente_entrega", args: { p_id: string }): PromiseLike<{ data: TaskHistory[] | null; error: Error | null }>;
 };
 export const deliveryTaskRpc = supabase.rpc.bind(supabase) as unknown as TaskRpc;
@@ -110,7 +113,7 @@ export function useDeliveryTasks(userId?: string, options: { operationId?: strin
     queryFn: async () => {
       const rows: DeliveryTask[] = [];
       for (let offset = 0; ; offset += 1000) {
-        const { data, error } = await deliveryTaskRpc("maquinaria_listar_pendientes_entrega_v2", {
+        const { data, error } = await deliveryTaskRpc("maquinaria_listar_pendientes_entrega_v3", {
           p_operacion_id: options.operationId ?? null,
           p_avisos: Boolean(options.alerts),
           p_personales: Boolean(options.personal),

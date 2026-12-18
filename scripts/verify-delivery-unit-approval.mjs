@@ -40,7 +40,9 @@ try {
     CREATE TABLE public.maquinaria_unidades_operacion(id uuid PRIMARY KEY,linea_id uuid,numero_unidad integer,chasis text,estado text);
     CREATE TABLE public.maquinaria_documentos(id uuid PRIMARY KEY,operacion_id uuid,tipo text);
     CREATE TABLE public.maquinaria_facturas_venta_unidades(documento_id uuid,unidad_operacion_id uuid);
-    CREATE TABLE public.maquinaria_pendientes_entrega(id uuid PRIMARY KEY,operacion_id uuid,pendiente text,tipo text,estado text,resuelto_en timestamptz,vencimiento date, responsable_id uuid, proxima_accion text);
+    CREATE TABLE public.maquinaria_pendientes_entrega(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),operacion_id uuid,pendiente text,tipo text,estado text,resuelto_en timestamptz,vencimiento date, responsable_id uuid, proxima_accion text, llegada_prevista date, fecha_necesaria date, referencia text, creado_por uuid, actualizado_en timestamptz DEFAULT now());
+    CREATE TABLE public.maquinaria_pendientes_entrega_historial(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,pendiente_id uuid,actor_nombre text,cambio jsonb,fecha timestamptz DEFAULT now());
+    CREATE FUNCTION public.maquinaria_puede_gestionar_flujo() RETURNS boolean LANGUAGE sql STABLE AS $$SELECT true$$;
     CREATE TABLE public.ordenes_servicio_importadas(nro_chasis text,os_numero text,situacion_os text,fecha_cierre_os date);
     CREATE TABLE public.parque_stock_maquinas(chasis text,saldo_actual integer,unidad_operacion_id uuid,importado_en timestamptz);
     CREATE TABLE public.maquinaria_importacion_unidades(unidad_id uuid,activa boolean,ata date,estado_fuente text,chasis text,actualizado_en timestamptz);
@@ -50,6 +52,8 @@ try {
     CREATE VIEW public.maquinaria_bandeja_operaciones_v2 AS SELECT id AS unidad_id, estado AS estado_disponibilidad FROM public.maquinaria_unidades_operacion;
     CREATE FUNCTION public.maquinaria_unidades_facturadas_confirmadas(uuid[]) RETURNS TABLE(unidad_id uuid) LANGUAGE sql AS $$SELECT unnest($1)$$;
   `);
+  const dependencySql = await readFile(new URL("../supabase/migrations/20261215130000_machine_delivery_task_dependencies.sql",import.meta.url),"utf8");
+  await db.exec("BEGIN; "+dependencySql.slice(dependencySql.indexOf("CREATE TABLE public.maquinaria_dependencias_entrega")));
   for (const name of [
     "20261217140000_machine_delivery_approvals.sql", "20261217150000_machine_delivery_approval_inbox.sql",
     "20261217160000_machine_delivery_order_sequence.sql", "20261217170000_machine_delivery_physical_units.sql",
@@ -84,6 +88,15 @@ try {
     INSERT INTO public.ordenes_servicio_importadas VALUES ('TRANSIT-01','OS-02','Abierta',NULL);
   `);
 
+  const legacySingle = id(33), legacyMultiple = id(34);
+  await db.query("INSERT INTO public.maquinaria_operaciones VALUES($1,'NP0099','Cliente único',current_date,'Comercial',NULL,'ABASTECIMIENTO')",[id(90)]);
+  await db.query("INSERT INTO public.maquinaria_operacion_lineas(id,operacion_id,modelo) VALUES($1,$2,'AXION')",[id(91),id(90)]);
+  await db.query("INSERT INTO public.maquinaria_unidades_operacion VALUES($1,$2,1,'AXION-01','DISPONIBLE')",[id(92),id(91)]);
+  await db.query("INSERT INTO public.maquinaria_pendientes_entrega(id,operacion_id,pendiente,tipo,estado,vencimiento) VALUES ($1,$2,'Existente NP única','REPUESTOS','RESUELTO',current_date),($3,$4,'Pendiente sin asignar','SERVICIOS','SIN_INICIAR',current_date)",
+    [legacySingle,id(90),legacyMultiple,id(10)]);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261218150000_machine_delivery_tasks_by_unit.sql",import.meta.url),"utf8"));
+  const legacy = await rows("SELECT id,unidad_id FROM public.maquinaria_pendientes_entrega ORDER BY id");
+  assert.deepEqual(legacy,[{id:legacySingle,unidad_id:id(92)},{id:legacyMultiple,unidad_id:null}]);
   const inbox = (view = "vigentes") => rows("SELECT * FROM public.maquinaria_bandeja_entrega_unidades('', $1)", [view]);
   const filtered = (availability = null, check = null, date = null, offset = 0, limit = 21, brand = null) =>
     rows("SELECT * FROM public.maquinaria_bandeja_entrega_unidades('', 'vigentes', $1, $2, NULL, NULL, $3, $4, $5, $6)",
@@ -126,16 +139,25 @@ try {
   await assert.rejects(stage(transit), /Sin acceso/);
   await assert.rejects(save(ready, "servicios"), /Solo el responsable/);
 
-  await db.exec(`INSERT INTO public.maquinaria_pendientes_entrega VALUES ('${id(30)}','${id(10)}','Falta pieza','REPUESTOS','PENDIENTE',NULL,current_date-2),
-    ('${id(31)}','${id(10)}','Cerrado','SERVICIOS','RESUELTO',now(),current_date),
-    ('${id(32)}','${id(11)}','Otro pedido','LOGISTICA','PENDIENTE',NULL,current_date)`);
-  const pendingSummary = units => rows("SELECT * FROM public.maquinaria_resumen_pendientes_entrega($1::uuid[])", [units]);
+  await db.exec(`INSERT INTO public.maquinaria_pendientes_entrega(id,operacion_id,pendiente,tipo,estado,resuelto_en,vencimiento,unidad_id) VALUES ('${id(30)}','${id(10)}','Falta pieza','REPUESTOS','PENDIENTE',NULL,current_date-2,'${ready}'),
+    ('${id(31)}','${id(10)}','Cerrado','SERVICIOS','RESUELTO',now(),current_date,'${ready}'),
+    ('${id(32)}','${id(11)}','Otro pedido','LOGISTICA','PENDIENTE',NULL,current_date,'${ambiguous}')`);
+  const pendingSummary = units => rows("SELECT * FROM public.maquinaria_resumen_pendientes_maquina($1::uuid[])", [units]);
   await as(mentioned);
   assert.deepEqual(await pendingSummary([ready,transit,ambiguous]), [
-    { operacion_id: id(10), tipo: "REPUESTOS", cantidad: 1, vencidos: 1 },
+    { unidad_id: ready, tipo: "REPUESTOS", cantidad: 1, vencidos: 1 },
   ]);
   await as(admin);
   assert.equal((await pendingSummary([ready,transit])).length, 1);
+  assert.deepEqual(await pendingSummary([transit]), []);
+  assert.deepEqual((await stage(transit)).control.pendientes, []);
+  const planTask = unit => rows("SELECT public.maquinaria_guardar_pendiente_entrega_v3($1,NULL,'Instalar accesorio','Revisar',$2,current_date,NULL,NULL,NULL,'SIN_INICIAR',NULL,'SERVICIOS',NULL,$3) AS id",[id(10),outsider,unit]);
+  await assert.rejects(planTask(null), /Elegí la máquina/);
+  await assert.rejects(planTask(ambiguous), /pertenecer a la nota/);
+  const newTask = (await planTask(ready))[0].id;
+  await as(outsider);
+  assert.equal((await rows("SELECT unidad_id FROM public.maquinaria_listar_pendientes_entrega_v3(NULL,false,true) WHERE id=$1",[newTask]))[0].unidad_id,ready);
+  await assert.rejects(rows("SELECT public.maquinaria_guardar_pendiente_entrega_v3($1,m.id,m.pendiente,m.proxima_accion,m.responsable_id,m.vencimiento,NULL,NULL,NULL,'EN_GESTION',m.actualizado_en,m.tipo,NULL,$3) FROM public.maquinaria_pendientes_entrega m WHERE m.id=$2",[id(10),newTask,transit]),/Solo Operaciones puede cambiar la máquina/);
   await as(service);
   await assert.rejects(save(ready, "servicios"), /pendientes de la NP/);
   await db.exec("UPDATE public.maquinaria_pendientes_entrega SET estado='RESUELTO',resuelto_en=now()");
@@ -173,8 +195,8 @@ try {
   const assignedTask = id(40);
   const assignmentAlerts = () => rows("SELECT * FROM public.maquinaria_listar_avisos_asignacion_entrega()");
   await db.query(
-    "INSERT INTO public.maquinaria_pendientes_entrega(id,operacion_id,pendiente,tipo,estado,vencimiento,responsable_id,proxima_accion) VALUES($1,$2,'Preparar retiro','LOGISTICA','SIN_INICIAR',current_date+15,$3,'Coordinar transporte')",
-    [assignedTask,id(10),outsider],
+    "INSERT INTO public.maquinaria_pendientes_entrega(id,operacion_id,pendiente,tipo,estado,vencimiento,responsable_id,proxima_accion,unidad_id) VALUES($1,$2,'Preparar retiro','LOGISTICA','SIN_INICIAR',current_date+15,$3,'Coordinar transporte',$4)",
+    [assignedTask,id(10),outsider,ready],
   );
   await as(outsider);
   assert.equal((await rows("SELECT public.has_section_access(auth.uid(),'parque.operaciones') AS acceso"))[0].acceso,false);

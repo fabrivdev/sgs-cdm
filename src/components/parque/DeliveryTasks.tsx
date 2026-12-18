@@ -56,6 +56,10 @@ const columns: CompactListColumn<DeliveryTask>[] = [
     value: signalLabel, render: task => <Signal task={task} /> },
 ];
 
+type TaskMachine = { id:string; label:string };
+const taskMachine = (task:DeliveryTask) =>
+  [task.maquina,task.chasis].filter(Boolean).join(" · ") || (task.unidad_id ? "Máquina asignada" : "Sin máquina asignada");
+
 function OrderPendingCard({ task, focused, onOpen }: {task:DeliveryTask; focused:boolean; onOpen:()=>void}) {
   const {icon:Icon,label:type} = pendingTypes[task.tipo];
   const ActionIcon = task.editable ? Pencil : Eye;
@@ -64,6 +68,7 @@ function OrderPendingCard({ task, focused, onOpen }: {task:DeliveryTask; focused
       <div className="min-w-0 space-y-0.5">
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon className="size-3.5 shrink-0" aria-hidden />{type}</span>
         <CardTitle className="break-words">{task.pendiente}</CardTitle>
+        <p className="break-words text-xs text-muted-foreground">{taskMachine(task)}</p>
       </div>
       <Button type="button" variant="ghost" size="icon" className="size-9 shrink-0"
         aria-label={(task.editable ? "Editar pendiente" : "Ver pendiente")+" · "+task.pendiente} onClick={onOpen}>
@@ -89,8 +94,8 @@ function OrderPendingCard({ task, focused, onOpen }: {task:DeliveryTask; focused
   </Card>;
 }
 
-export function DeliveryTasks({ operationId, cancelled, focusedId, onOpenOrder, personal = false }: {
-  operationId?: string; cancelled?: boolean; focusedId?: string; onOpenOrder?: (task: DeliveryTask) => void; personal?: boolean;
+export function DeliveryTasks({ operationId, cancelled, focusedId, onOpenOrder, personal = false, machines = [] }: {
+  operationId?: string; cancelled?: boolean; focusedId?: string; onOpenOrder?: (task: DeliveryTask) => void; personal?: boolean; machines?: TaskMachine[];
 }) {
   const { user } = useAuth();
   const query = useDeliveryTasks(user?.id, { operationId, personal });
@@ -118,7 +123,7 @@ export function DeliveryTasks({ operationId, cancelled, focusedId, onOpenOrder, 
     if (!operationId && filter === "riesgo" && task.semaforo !== "ROJO") return false;
     if (!operationId && filter === "espera" && (!task.bloqueada || task.estado === "RESUELTO")) return false;
     if (!operationId && filter === "resueltos" && task.estado !== "RESUELTO") return false;
-    return [task.np_numero, task.cliente_nombre, task.pendiente, task.responsable_nombre, task.proxima_accion, deliveryTaskTypes[task.tipo]]
+    return [task.np_numero, task.cliente_nombre, task.pendiente, task.responsable_nombre, task.proxima_accion, task.maquina, task.chasis, deliveryTaskTypes[task.tipo]]
       .some(value => value?.toLocaleLowerCase("es").includes(term));
   });
   const inspect = (task: DeliveryTask) => onOpenOrder ? onOpenOrder(task) : setSelected(task);
@@ -127,7 +132,7 @@ export function DeliveryTasks({ operationId, cancelled, focusedId, onOpenOrder, 
 
   return <div className="space-y-3">
     {operationId ? (!cancelled && !query.isError && <div className="flex justify-end">
-      <Button size="sm" onClick={() => setSelected("nuevo")}><Plus className="mr-1.5 size-4" />Nuevo pendiente</Button>
+      <Button size="sm" disabled={!machines.length} onClick={() => setSelected("nuevo")}><Plus className="mr-1.5 size-4" />Nuevo pendiente</Button>
     </div>) : <FiltersBar
       search={{ value: search, onChange: setSearch, label: "Buscar", placeholder: "NP, cliente, pendiente o responsable…" }}
       activeCount={Number(filter !== "abiertos")}
@@ -146,7 +151,7 @@ export function DeliveryTasks({ operationId, cancelled, focusedId, onOpenOrder, 
     </FiltersBar>}
     {selected && (selected !== "nuevo" || operationId) && <div ref={editorPanel}><DeliveryTaskEditor key={selected === "nuevo" ? "nuevo" : selected.id}
       operationId={selected === "nuevo" ? operationId! : selected.operacion_id}
-      task={selected === "nuevo" ? undefined : selected} candidates={operationId ? query.data ?? [] : []}
+      machines={machines} task={selected === "nuevo" ? undefined : selected} candidates={operationId ? query.data ?? [] : []}
       onClose={() => setSelected(null)} /></div>}
     {operationId ? (status ? <Card className="p-4 text-sm text-muted-foreground">{status}</Card> :
       <ul className="space-y-2" aria-label="Pendientes de la nota de pedido">
@@ -156,7 +161,7 @@ export function DeliveryTasks({ operationId, cancelled, focusedId, onOpenOrder, 
       columns={columns} maxVisibleRows={20}
       mobileColumns={[{ ...taskColumn, width: "w-auto", render: task => <MobileRecord
         primary={task.pendiente}
-        secondary={<><span className="block">{task.proxima_accion}</span><span className="block">{[!operationId && task.np_numero, task.responsable_nombre ?? "Sin responsable", deliveryTaskDate(task.vencimiento)].filter(Boolean).join(" · ")}</span></>}
+        secondary={<><span className="block">{taskMachine(task)}</span><span className="block">{task.proxima_accion}</span><span className="block">{[!operationId && task.np_numero, task.responsable_nombre ?? "Sin responsable", deliveryTaskDate(task.vencimiento)].filter(Boolean).join(" · ")}</span></>}
         context={<Signal task={task} />}
       /> }]}
       rowClassName={task => task.id === focusedId ? "bg-primary/10" : undefined}
@@ -178,14 +183,15 @@ const referenceLabels: Record<DeliveryTaskType, string> = {
   LOGISTICA: "Referencia del traslado", OTROS: "Referencia",
 };
 
-function DeliveryTaskEditor({ operationId, task, candidates, onClose }: {
-  operationId: string; task?: DeliveryTask; candidates: DeliveryTask[]; onClose: () => void;
+function DeliveryTaskEditor({ operationId, task, candidates, machines, onClose }: {
+  operationId: string; task?: DeliveryTask; candidates: DeliveryTask[]; machines: TaskMachine[]; onClose: () => void;
 }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const canEdit = !task || task.editable;
   const canPlan = canEdit && (!task || task.puede_planificar) && (!task || candidates.length > 0);
   const [draft, setDraft] = useState({
+    unitId: task?.unidad_id ?? (!task && machines.length === 1 ? machines[0].id : ""),
     subject: task?.pendiente ?? "", action: task?.proxima_accion ?? "", owner: task?.responsable_id ?? "",
     due: task?.vencimiento ?? "", eta: task?.llegada_prevista ?? "", needed: task?.fecha_necesaria ?? "",
     reference: task?.referencia ?? "", state: task?.estado ?? "SIN_INICIAR" as DeliveryTaskState,
@@ -193,6 +199,7 @@ function DeliveryTaskEditor({ operationId, task, candidates, onClose }: {
   });
   const requirementTasks = candidates.length ? candidates.filter(candidate => candidate.id !== task?.id) : task?.requisitos ?? [];
   const openRequirements = requirementTasks.filter(r => draft.requirements.includes(r.id) && r.estado !== "RESUELTO");
+  const unitRequired = !task || (canPlan && machines.length > 0);
   const closeBlocked = draft.state === "RESUELTO" && openRequirements.length > 0;
   const owners = useQuery({
     queryKey: ["machine-delivery-task-owners", user?.id],
@@ -214,12 +221,12 @@ function DeliveryTaskEditor({ operationId, task, candidates, onClose }: {
   });
   const save = useMutation({
     mutationFn: async () => {
-      const { error } = await deliveryTaskRpc("maquinaria_guardar_pendiente_entrega_v2", {
+      const { error } = await deliveryTaskRpc("maquinaria_guardar_pendiente_entrega_v3", {
         p_operacion_id: operationId, p_id: task?.id ?? null, p_pendiente: draft.subject.trim(),
         p_proxima_accion: draft.action.trim(), p_responsable_id: draft.owner || null, p_vencimiento: draft.due,
         p_llegada_prevista: draft.eta || null, p_fecha_necesaria: draft.needed || null,
         p_referencia: draft.reference.trim() || null, p_estado: draft.state, p_version: task?.actualizado_en ?? null,
-        p_tipo: draft.type, p_requisitos: draft.requirements,
+        p_tipo: draft.type, p_requisitos: draft.requirements, p_unidad_id: draft.unitId || null,
       });
       if (error) throw error;
     },
@@ -237,7 +244,7 @@ function DeliveryTaskEditor({ operationId, task, candidates, onClose }: {
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (canEdit && draft.subject.trim() && draft.action.trim() && draft.due && !save.isPending && !closeBlocked) save.mutate();
+    if (canEdit && draft.subject.trim() && draft.action.trim() && draft.due && (!unitRequired || draft.unitId) && !save.isPending && !closeBlocked) save.mutate();
   };
 
   return <section className="space-y-3 rounded-lg border bg-card p-3" aria-label={task ? "Detalle del pendiente" : "Nuevo pendiente"}>
@@ -247,6 +254,16 @@ function DeliveryTaskEditor({ operationId, task, candidates, onClose }: {
     </div>
     <form onSubmit={submit} className="space-y-3">
       <fieldset disabled={!canEdit || save.isPending} className="grid min-w-0 gap-3 sm:grid-cols-2">
+        {canPlan && machines.length > 0 ? <Field label="Máquina">
+          <Select value={draft.unitId} onValueChange={unitId => setDraft({...draft,unitId})}>
+            <SelectTrigger aria-label="Máquina"><SelectValue placeholder="Seleccionar máquina" /></SelectTrigger>
+            <SelectContent>
+              {task?.unidad_id && !machines.some(unit=>unit.id===task.unidad_id) &&
+                <SelectItem value={task.unidad_id} disabled>{taskMachine(task)}</SelectItem>}
+              {machines.map(unit=><SelectItem key={unit.id} value={unit.id}>{unit.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </Field> : task && <Field label="Máquina"><Input readOnly value={taskMachine(task)} /></Field>}
         <Field label="Tipo de trabajo"><Select disabled={!canPlan || save.isPending} value={draft.type}
           onValueChange={(type: DeliveryTaskType) => setDraft({ ...draft, type })}>
           <SelectTrigger aria-label="Tipo de trabajo"><SelectValue /></SelectTrigger>
@@ -291,7 +308,7 @@ function DeliveryTaskEditor({ operationId, task, candidates, onClose }: {
       {save.isError && <p role="alert" className="text-xs text-destructive">{save.error.message}</p>}
       <div className="flex justify-end gap-2">
         <Button type="button" size="sm" variant="outline" disabled={save.isPending} onClick={onClose}>{canEdit ? "Cancelar" : "Cerrar"}</Button>
-        {canEdit && <Button type="submit" size="sm" disabled={save.isPending || !draft.subject.trim() || !draft.action.trim() || !draft.due || closeBlocked}>
+        {canEdit && <Button type="submit" size="sm" disabled={save.isPending || !draft.subject.trim() || !draft.action.trim() || !draft.due || (unitRequired && !draft.unitId) || closeBlocked}>
           {save.isPending ? "Guardando…" : "Guardar"}
         </Button>}
       </div>

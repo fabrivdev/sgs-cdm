@@ -45,7 +45,7 @@ it("actualiza la campana al recibir la asignación y abre la tarea personal sin 
   mocks.rpc.mockImplementation((name: string) => {
     if (name === "maquinaria_listar_avisos_asignacion_entrega")
       return { range: async () => ({ data: assigned ? [alert] : [], error: null }) };
-    if (name === "maquinaria_listar_pendientes_entrega_v2")
+    if (name === "maquinaria_listar_pendientes_entrega_v3")
       return { range: async () => ({ data: [], error: null }) };
     if (name === "maquinaria_marcar_aviso_asignacion_entrega_visto") {
       assigned = false;

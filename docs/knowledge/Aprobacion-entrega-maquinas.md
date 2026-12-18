@@ -4,10 +4,12 @@
 
 - **Fecha prevista.** La registra un administrador de SIG con acceso a Entregas.
 - **Documentación.** Administración puede aprobarla incluso mientras la máquina está en tránsito. Por defecto, actúa un administrador con acceso a Entregas.
-- **Máquina lista.** Juliana Beck puede aprobarla cuando la máquina esté disponible y se hayan resuelto sus OS y los pendientes compartidos de la NP. Documentación puede seguir pendiente.
+- **Máquina lista.** Juliana Beck puede aprobarla cuando la máquina esté disponible y se hayan resuelto sus OS y los pendientes asociados a esa unidad. Documentación puede seguir pendiente.
 - **Autorización.** Diego Barreiro autoriza cuando hay fecha, documentación y preparación confirmadas para esa máquina. SIG comprueba la disponibilidad y que los controles de Servicios sigan vigentes.
 
-La casilla **Pendientes**, junto a Chasis, agrupa los pendientes abiertos de la NP por tipo. Muestra el total y resalta los vencidos. Como pertenecen a la NP, pueden verse en más de una de sus máquinas. En la ficha de la NP, cada pendiente muestra el título, la próxima acción, el responsable, el vencimiento y el semáforo sin recortar el texto.
+La casilla **Pendientes**, junto a Chasis, muestra los pendientes abiertos de esa máquina por tipo y resalta los vencidos. Cada pendiente nuevo se vincula a una máquina de la NP. Si la NP tiene una sola unidad activa, SIG la propone. En la ficha de la NP, cada pendiente identifica la máquina y muestra la próxima acción, el responsable, el vencimiento y el semáforo.
+
+La migración vincula automáticamente los pendientes anteriores cuando la NP tenía una única máquina y esa unidad sigue activa. Si hay más de una máquina, el pendiente queda visible como **Sin máquina asignada** en la NP. En ese caso, Operaciones elige la máquina al editar el pendiente. La bandeja y el bloqueo de Servicios aplican el pendiente a la unidad una vez asociada.
 
 Los ajustes de administrador permiten reabrir un control con motivo. Al reabrirlo se invalida la autorización y se conservan los demás controles. Las observaciones y menciones quedan en el historial de la máquina. El selector de menciones incluye cuentas activas de SIG. La asignación de responsables y la consulta de la ficha requieren los permisos correspondientes.
 

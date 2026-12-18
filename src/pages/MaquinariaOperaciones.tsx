@@ -2439,7 +2439,13 @@ function OperationDrawer({ operationId, billingSnapshot, initialTab = "resumen",
         </TabsContent>
 
         <TabsContent value="pendientes">
-          {operationId && <DeliveryTasks key={operationId} operationId={operationId} cancelled={detail.estado === "CANCELADA"} focusedId={focusedTaskId} />}
+          {operationId && <DeliveryTasks key={operationId} operationId={operationId} cancelled={detail.estado === "CANCELADA"} focusedId={focusedTaskId}
+            machines={detail.units.filter(unit=>unit.estado!=="CANCELADA").map(unit=>{
+              const line = detail.lines.find(candidate=>candidate.id===unit.linea_id);
+              const model = line?.modelo || line?.producto || "Máquina";
+              const unitRef = unit.chasis || (line?.linea_numero ? "Línea "+line.linea_numero+", unidad "+unit.numero_unidad : "Unidad "+unit.numero_unidad);
+              return {id:unit.id,label:model+" · "+unitRef};
+            })} />}
         </TabsContent>
 
 

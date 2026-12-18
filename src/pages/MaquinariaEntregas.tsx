@@ -70,7 +70,7 @@ const brandsRpc = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_marcas_bandeja_entregas", args: { p_operacion: string | null }) =>
     PromiseLike<{ data: { marca: string }[] | null; error: Error | null }>;
 const pendingRpc = supabase.rpc.bind(supabase) as unknown as
-  (name: "maquinaria_resumen_pendientes_entrega", args: { p_unidades: string[] }) =>
+  (name: "maquinaria_resumen_pendientes_maquina", args: { p_unidades: string[] }) =>
     PromiseLike<{ data: DeliveryPendingSummary[] | null; error: Error | null }>;
 const unitRpc = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_ver_entrega_fisica" | "maquinaria_guardar_entrega_fisica", args: Record<string, unknown>) =>
@@ -237,21 +237,21 @@ export default function MaquinariaEntregas() {
     enabled: Boolean(user?.id) && pageUnits.length>0,
     refetchInterval:30_000,
     queryFn:async()=>{
-      const {data,error}=await pendingRpc("maquinaria_resumen_pendientes_entrega",{p_unidades:pageUnits});
+      const {data,error}=await pendingRpc("maquinaria_resumen_pendientes_maquina",{p_unidades:pageUnits});
       if(error) throw error;
       return data ?? [];
     },
   });
-  const summaryByOrder = new Map<string,DeliveryPendingSummary[]>();
+  const summaryByUnit = new Map<string,DeliveryPendingSummary[]>();
   for (const entry of pending.data ?? []) {
-    const entries = summaryByOrder.get(entry.operacion_id) ?? [];
+    const entries = summaryByUnit.get(entry.unidad_id) ?? [];
     entries.push(entry);
-    summaryByOrder.set(entry.operacion_id,entries);
+    summaryByUnit.set(entry.unidad_id,entries);
   }
   const pendingStatus: DeliveryUnit["pendingStatus"] = pending.isError ? "unavailable" : pending.isPending ? "loading" : undefined;
   const rows = pageRows.map<DeliveryUnit>(row=>({
     ...row,
-    pendingSummary:row.stock==="anulada" ? undefined : summaryByOrder.get(row.operacion_id),
+    pendingSummary:row.stock==="anulada" ? undefined : summaryByUnit.get(row.id),
     pendingStatus:row.stock==="anulada" || pending.data ? undefined : pendingStatus,
   }));
   const panelHeader = <>

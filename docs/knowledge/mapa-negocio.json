@@ -2898,14 +2898,15 @@
       "id": "entregas.aprobaciones",
       "title": "Aprobaciones de entrega",
       "module": "parque",
-      "description": "Una fila por máquina con cuatro controles visibles y permiso entregas.aprobaciones. El administrador registra la fecha. Documentación y Servicios pueden avanzar en paralelo por unidad. Gerencia autoriza cuando los controles están completos y SIG avisa a Logística en la campana. El envío queda en el historial y la factura se adjunta desde Operaciones. Los filtros de disponibilidad, marca, control y fecha se aplican antes de paginar. La casilla Pendientes resume los abiertos por tipo y resalta los vencidos.",
+      "description": "Una fila por máquina con cuatro controles visibles y permiso entregas.aprobaciones. El administrador registra la fecha. Documentación y Servicios pueden avanzar en paralelo por unidad. Gerencia autoriza cuando los controles están completos y SIG avisa a Logística en la campana. El envío queda en el historial y la factura se adjunta desde Operaciones. Los filtros de disponibilidad, marca, control y fecha se aplican antes de paginar. La casilla Pendientes resume los abiertos por máquina y tipo. El control de Servicios usa el mismo vínculo por unidad.",
       "sources": [
         "docs/knowledge/Aprobacion-entrega-maquinas.md",
         "src/pages/MaquinariaEntregas.tsx",
         "supabase/migrations/20261218100000_machine_delivery_unit_approval_flow.sql",
         "supabase/migrations/20261218110000_machine_delivery_parallel_checks_dispatch.sql",
         "supabase/migrations/20261218120000_machine_delivery_inbox_filters.sql",
-        "supabase/migrations/20261218130000_machine_delivery_pending_indicators.sql"
+        "supabase/migrations/20261218130000_machine_delivery_pending_indicators.sql",
+        "supabase/migrations/20261218150000_machine_delivery_tasks_by_unit.sql"
       ]
     },
     {

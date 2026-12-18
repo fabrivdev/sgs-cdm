@@ -14,7 +14,7 @@ export const pendingTypes = {
 } satisfies Record<DeliveryTaskType, {label: string; icon: typeof Wrench}>;
 
 export type DeliveryPendingSummary = {
-  operacion_id: string; tipo: DeliveryTaskType; cantidad: number; vencidos: number;
+  unidad_id: string; tipo: DeliveryTaskType; cantidad: number; vencidos: number;
 };
 
 export function PendingIndicators({ summary, status }: {
@@ -27,7 +27,7 @@ export function PendingIndicators({ summary, status }: {
   }
   const total = summary.reduce((sum, item) => sum + item.cantidad, 0);
   const overdue = summary.some(item => item.vencidos > 0);
-  const label = total === 1 ? "1 pendiente de la NP" : total + " pendientes de la NP";
+  const label = total === 1 ? "1 pendiente de la máquina" : total + " pendientes de la máquina";
   return <Popover>
     <PopoverTrigger asChild>
       <Button variant="outline" size="sm" className={cn("h-7 gap-1 px-1.5 text-amber-800 dark:text-amber-300",
@@ -43,7 +43,7 @@ export function PendingIndicators({ summary, status }: {
       </Button>
     </PopoverTrigger>
     <PopoverContent className="w-64 space-y-2 p-3" onClick={event => event.stopPropagation()}>
-      <p className="text-sm font-semibold">Pendientes abiertos de la NP</p>
+      <p className="text-sm font-semibold">Pendientes abiertos de la máquina</p>
       <ul className="divide-y">
         {summary.map(item => {
           const { icon: Icon, label: type } = pendingTypes[item.tipo];
