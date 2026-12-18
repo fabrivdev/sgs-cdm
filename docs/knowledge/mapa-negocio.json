@@ -1310,6 +1310,7 @@
       ],
       "sources": [
         "src/components/NotificationsPanel.tsx",
+        "supabase/migrations/20261218140000_machine_delivery_assignment_alerts.sql",
         "src/components/parque/MachineSaleNotificationDialog.tsx",
         "supabase/migrations/20260923120000_reconcile_machine_credit_notes_and_resales.sql",
         "supabase/migrations/20260923140000_suppress_same_customer_machine_transfer_alerts.sql",

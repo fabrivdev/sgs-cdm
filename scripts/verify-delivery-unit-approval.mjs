@@ -40,7 +40,7 @@ try {
     CREATE TABLE public.maquinaria_unidades_operacion(id uuid PRIMARY KEY,linea_id uuid,numero_unidad integer,chasis text,estado text);
     CREATE TABLE public.maquinaria_documentos(id uuid PRIMARY KEY,operacion_id uuid,tipo text);
     CREATE TABLE public.maquinaria_facturas_venta_unidades(documento_id uuid,unidad_operacion_id uuid);
-    CREATE TABLE public.maquinaria_pendientes_entrega(id uuid PRIMARY KEY,operacion_id uuid,pendiente text,tipo text,estado text,resuelto_en timestamptz,vencimiento date);
+    CREATE TABLE public.maquinaria_pendientes_entrega(id uuid PRIMARY KEY,operacion_id uuid,pendiente text,tipo text,estado text,resuelto_en timestamptz,vencimiento date, responsable_id uuid, proxima_accion text);
     CREATE TABLE public.ordenes_servicio_importadas(nro_chasis text,os_numero text,situacion_os text,fecha_cierre_os date);
     CREATE TABLE public.parque_stock_maquinas(chasis text,saldo_actual integer,unidad_operacion_id uuid,importado_en timestamptz);
     CREATE TABLE public.maquinaria_importacion_unidades(unidad_id uuid,activa boolean,ata date,estado_fuente text,chasis text,actualizado_en timestamptz);
@@ -57,6 +57,7 @@ try {
     "20261218110000_machine_delivery_parallel_checks_dispatch.sql",
     "20261218120000_machine_delivery_inbox_filters.sql",
     "20261218130000_machine_delivery_pending_indicators.sql",
+    "20261218140000_machine_delivery_assignment_alerts.sql",
   ]) await db.exec(await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8"));
 
   await db.exec(`
@@ -169,7 +170,37 @@ try {
   await rows("SELECT public.maquinaria_guardar_entrega_fisica($1,(now() AT TIME ZONE 'America/Asuncion')::date,NULL,NULL,NULL)", [ready]);
   assert.equal((await inbox("entregadas")).find(r => r.id === ready)?.facturada, false);
   assert.equal((await inbox()).find(r => r.id === transit)?.stock, "transito");
-  console.log("Aprobación, filtros paginados, permisos, despacho y facturación comprobados.");
+  const assignedTask = id(40);
+  const assignmentAlerts = () => rows("SELECT * FROM public.maquinaria_listar_avisos_asignacion_entrega()");
+  await db.query(
+    "INSERT INTO public.maquinaria_pendientes_entrega(id,operacion_id,pendiente,tipo,estado,vencimiento,responsable_id,proxima_accion) VALUES($1,$2,'Preparar retiro','LOGISTICA','SIN_INICIAR',current_date+15,$3,'Coordinar transporte')",
+    [assignedTask,id(10),outsider],
+  );
+  await as(outsider);
+  assert.equal((await rows("SELECT public.has_section_access(auth.uid(),'parque.operaciones') AS acceso"))[0].acceso,false);
+  assert.deepEqual(await inbox(), []);
+  assert.deepEqual((await assignmentAlerts()).map(alert=>alert.pendiente_id), [assignedTask]);
+  const firstAlert = (await assignmentAlerts())[0];
+  await as(seller);
+  await rows("SELECT public.maquinaria_marcar_aviso_asignacion_entrega_visto($1)", [firstAlert.id]);
+  assert.deepEqual(await assignmentAlerts(), []);
+  await as(outsider);
+  assert.equal((await assignmentAlerts())[0]?.id,firstAlert.id);
+  await db.query("UPDATE public.maquinaria_pendientes_entrega SET proxima_accion='Confirmar hora',estado='EN_GESTION' WHERE id=$1",[assignedTask]);
+  assert.equal((await assignmentAlerts())[0]?.id,firstAlert.id);
+  await db.query("UPDATE public.maquinaria_pendientes_entrega SET responsable_id=$1 WHERE id=$2",[logistics,assignedTask]);
+  assert.deepEqual(await assignmentAlerts(), []);
+  assert.ok((await rows("SELECT retirado_en FROM public.maquinaria_avisos_asignacion_entrega WHERE id=$1",[firstAlert.id]))[0].retirado_en);
+  await as(logistics);
+  const nextAlert = (await assignmentAlerts())[0];
+  assert.equal(nextAlert.pendiente_id,assignedTask);
+  assert.notEqual(nextAlert.id,firstAlert.id);
+  await rows("SELECT public.maquinaria_marcar_aviso_asignacion_entrega_visto($1)", [nextAlert.id]);
+  assert.deepEqual(await assignmentAlerts(), []);
+  await db.query("UPDATE public.maquinaria_pendientes_entrega SET estado='RESUELTO' WHERE id=$1",[assignedTask]);
+  await db.query("UPDATE public.maquinaria_pendientes_entrega SET estado='EN_GESTION' WHERE id=$1",[assignedTask]);
+  assert.notEqual((await assignmentAlerts())[0]?.id,nextAlert.id);
+  console.log("Aprobación, filtros paginados, permisos, despacho, facturación y avisos de asignación comprobados.");
 } catch (error) {
   console.error(error.message, error.code ?? '', error.where ?? '', error.position ?? '');
   process.exitCode = 1;

@@ -9,7 +9,7 @@ import { useAuth } from "@/hooks/useAuth";
 import type { AppNotification } from "@/lib/notifications";
 import { MachineSaleNotificationDialog } from "@/components/parque/MachineSaleNotificationDialog";
 import { MachineStockReturnNotificationDialog } from "@/components/parque/MachineStockReturnNotificationDialog";
-import { deliveryTaskDate, useDeliveryTasks } from "@/lib/machineDeliveryTasks";
+import { deliveryTaskDate, deliveryTaskRpc, useDeliveryAssignmentAlerts, useDeliveryTasks } from "@/lib/machineDeliveryTasks";
 
 import { DeliveryDispatchAlerts } from "@/components/parque/DeliveryDispatchAlerts";
 import { useConfirmDeliveryDispatch, useDeliveryDispatchAlerts } from "@/lib/machineDeliveryDispatch";
@@ -25,7 +25,16 @@ export function NotificationsPanel({ count }: { count: number }) {
   const { user, isAdmin, hasSectionAccess, hasModuloAccess } = useAuth();
   const canSeeDelivery = hasModuloAccess("parque") && hasSectionAccess("parque.operaciones");
   const delivery = useDeliveryTasks(user?.id, { alerts: true });
-  const deliveryAlerts = !delivery.isError ? delivery.data ?? [] : [];
+  const assignments = useDeliveryAssignmentAlerts(user?.id);
+  const assignmentAlerts = assignments.isError ? [] : assignments.data ?? [];
+  const assignmentTaskIds = new Set(assignmentAlerts.map(alert => alert.pendiente_id));
+  const deliveryAlerts = [
+    ...assignmentAlerts.map(task => ({
+      ...task, assignmentId: task.id, id: task.pendiente_id, aviso: "Pendiente de entrega asignado", semaforo: "VERDE",
+    })),
+    ...(delivery.isError ? [] : delivery.data ?? [])
+      .filter(task => !assignmentTaskIds.has(task.id)).map(task => ({ ...task, assignmentId: null })),
+  ];
   const dispatch = useDeliveryDispatchAlerts(user?.id);
   const confirmDispatch = useConfirmDeliveryDispatch();
   const dispatchAlerts = dispatch.data ?? [];
@@ -96,7 +105,7 @@ export function NotificationsPanel({ count }: { count: number }) {
   const totalItems = serviceItems.length + appItems.length + deliveryAlerts.length + dispatchAlerts.length;
   const badgeCount = count + deliveryAlerts.length + dispatchAlerts.length;
   const unseenAppItems = appItems.filter((item) => !(item.visto_por ?? []).includes(user?.id ?? "")).length;
-  const unseenItems = serviceItems.length + unseenAppItems + dispatchAlerts.length;
+  const unseenItems = serviceItems.length + unseenAppItems + assignmentAlerts.length + dispatchAlerts.length;
   const isMachineSaleAlert = (notification: AppNotification | null) =>
     notification?.tipo === "venta_maquina_sin_parque"
     || notification?.tipo === "venta_maquina_reingreso";
@@ -127,9 +136,9 @@ export function NotificationsPanel({ count }: { count: number }) {
             setOpen(false);
             navigate("/mis-pendientes-entrega");
           }}><ClipboardList className="mr-1.5 size-4" />Mis pendientes de entrega</Button>
-          {delivery.isError && <div role="alert" className="flex items-center justify-between gap-1 px-2 text-xs text-destructive">
+          {(delivery.isError || assignments.isError) && <div role="alert" className="flex items-center justify-between gap-1 px-2 text-xs text-destructive">
             Avisos de entrega no disponibles
-            <Button variant="ghost" size="sm" onClick={() => void delivery.refetch()}>Reintentar</Button>
+            <Button variant="ghost" size="sm" onClick={() => { void delivery.refetch(); void assignments.refetch(); }}>Reintentar</Button>
           </div>}
           {dispatch.isError && <div role="alert" className="flex items-center justify-between gap-1 px-2 text-xs text-destructive">
             Avisos de logística no disponibles
@@ -143,9 +152,14 @@ export function NotificationsPanel({ count }: { count: number }) {
           ) : (
             <div className="max-h-[420px] space-y-1 overflow-y-auto">
               {deliveryAlerts.map(task => (
-                <button key={task.id} type="button"
+                <button key={task.assignmentId ? `assignment-${task.assignmentId}` : `reminder-${task.id}`} type="button"
                   className="flex w-full gap-2.5 rounded-lg px-2 py-2.5 text-left hover:bg-accent"
-                  onClick={() => { setOpen(false); navigate(canSeeDelivery
+                  onClick={() => {
+                    if (task.assignmentId) {
+                      void deliveryTaskRpc("maquinaria_marcar_aviso_asignacion_entrega_visto", { p_id: task.assignmentId })
+                        .then(() => assignments.refetch());
+                    }
+                    setOpen(false); navigate(canSeeDelivery
                     ? `/parque-operaciones?vista=pendientes&operacion=${task.operacion_id}&pendiente=${task.id}`
                     : `/mis-pendientes-entrega?pendiente=${task.id}`); }}>
                   <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"><ClipboardList className="size-3.5" /></span>

@@ -11,6 +11,8 @@ La casilla **Pendientes**, junto a Chasis, agrupa los pendientes abiertos de la 
 
 Los ajustes de administrador permiten reabrir un control con motivo. Al reabrirlo se invalida la autorización y se conservan los demás controles. Las observaciones y menciones quedan en el historial de la máquina. El selector de menciones incluye cuentas activas de SIG. La asignación de responsables y la consulta de la ficha requieren los permisos correspondientes.
 
+Al asignar un pendiente a una cuenta activa de SIG, la campana muestra el aviso al responsable. Si su cuenta carece del permiso de Operaciones, el aviso abre **Mis pendientes de entrega** con su tarea. La reasignación retira el aviso anterior y notifica al nuevo responsable.
+
 La autorización genera un aviso en la campana de Ángela Knorst para que marque **Enviado**. Puede registrar el despacho desde ese aviso. SIG verifica que la autorización siga vigente y guarda el envío por unidad. La autorización solo se confirma si se reconoce una cuenta activa única de Ángela. Para unidades ya autorizadas y sin evidencia de entrega o facturación, la migración crea el aviso si encuentra esa cuenta.
 
 El despacho, el registro de fecha física y la facturación son operaciones distintas. La fecha real se registra por unidad. Las facturas se adjuntan en **Parque → Operaciones**. Entregas muestra su estado y conserva el criterio de evidencia por chasis, factura vinculada a la unidad o referencia histórica inequívoca. Las unidades con evidencia confirmada de factura quedan fuera de **Por entregar**.

@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
 export type DeliveryTaskState = "SIN_INICIAR" | "EN_GESTION" | "CUBIERTO" | "RESUELTO";
@@ -49,8 +50,16 @@ type TaskHistory = {
     requisitos?: { id: string; pendiente: string }[] };
 };
 
+type DeliveryAssignmentAlert = Pick<DeliveryTask, "id" | "operacion_id" | "np_numero" | "pendiente" | "proxima_accion" | "vencimiento"> & {
+  pendiente_id: string;
+};
+
 // Las firmas se conservan aquí hasta regenerar los tipos con la migración aplicada.
 type TaskRpc = {
+  (name: "maquinaria_listar_avisos_asignacion_entrega"): {
+    range: (from: number, to: number) => PromiseLike<{ data: DeliveryAssignmentAlert[] | null; error: Error | null }>;
+  };
+  (name: "maquinaria_marcar_aviso_asignacion_entrega_visto", args: { p_id: string }): PromiseLike<{ error: Error | null }>;
   (name: "maquinaria_listar_pendientes_entrega_v2", args: { p_operacion_id: string | null; p_avisos: boolean; p_personales: boolean }): {
     range: (from: number, to: number) => PromiseLike<{ data: DeliveryTask[] | null; error: Error | null }>;
   };
@@ -60,6 +69,38 @@ type TaskRpc = {
 };
 export const deliveryTaskRpc = supabase.rpc.bind(supabase) as unknown as TaskRpc;
 export const deliveryTaskKey = "machine-delivery-tasks";
+
+export function useDeliveryAssignmentAlerts(userId?: string) {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!userId) return;
+    const refresh = () => void queryClient.invalidateQueries({ queryKey: [deliveryTaskKey, userId] });
+    const assignmentChanges = {
+      schema: "public", table: "maquinaria_avisos_asignacion_entrega", filter: `destinatario_id=eq.${userId}`,
+    };
+    const channel = supabase.channel(`delivery-assignments:${userId}`)
+      .on("postgres_changes", { ...assignmentChanges, event: "INSERT" }, refresh)
+      .on("postgres_changes", { ...assignmentChanges, event: "UPDATE" }, refresh)
+      .subscribe(status => { if (status === "SUBSCRIBED") refresh(); });
+    return () => { void supabase.removeChannel(channel); };
+  }, [queryClient, userId]);
+
+  return useQuery({
+    queryKey: [deliveryTaskKey, userId, "assignment-alerts"],
+    enabled: Boolean(userId),
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const alerts: DeliveryAssignmentAlert[] = [];
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await deliveryTaskRpc("maquinaria_listar_avisos_asignacion_entrega").range(offset, offset + 999);
+        if (error && "code" in error && error.code === "PGRST202") return [];
+        if (error) throw error;
+        alerts.push(...(data ?? []));
+        if (!data || data.length < 1000) return alerts;
+      }
+    },
+  });
+}
 
 export function useDeliveryTasks(userId?: string, options: { operationId?: string; alerts?: boolean; personal?: boolean } = {}) {
   return useQuery({
