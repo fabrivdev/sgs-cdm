@@ -247,6 +247,11 @@ try {
   const logisticsRows=await inbox();
   assert.ok(logisticsRows.some(r=>r.id===transit));
   assert.equal((await stage(transit)).acciones.documentos,false);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261218170000_machine_delivery_origin_indicators.sql",import.meta.url),"utf8"));
+  const origins = ()=>rows("SELECT unidad_id,origen_id,np FROM public.maquinaria_origenes_pendientes_maquina($1::uuid[])",[[ready,transit]]);
+  assert.deepEqual(await origins(),[{unidad_id:ready,origen_id:id(92),np:"NP0099"}]);
+  await as(outsider);
+  assert.deepEqual(await origins(),[]);
   console.log("Verificados los permisos y avisos de Logística por documentación y fecha del pedido de origen.");
 } catch (error) {
   console.error(error.message, error.code ?? '', error.where ?? '', error.position ?? '');

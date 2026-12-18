@@ -19,6 +19,8 @@ Al asignar un pendiente a una cuenta activa de SIG, la campana muestra el aviso 
 
 Para coordinar una retoma, editá el pendiente de la máquina receptora y elegí **Pedido de origen de la retoma**. Seleccioná la unidad del otro pedido por NP, cliente, modelo o chasis y guardá el vínculo. Ángela recibe un aviso con ambos pedidos cuando el origen tiene fecha prevista, Documentación aprobada o autorización final. Los cambios de esos controles actualizan el aviso. Resolver el pendiente exige la autorización de entrega de la unidad de origen.
 
+La columna **Pendientes** muestra un ícono de cadena si un pendiente abierto de esa máquina tiene una retoma vinculada. Al abrirlo, se puede ir a la aprobación de la máquina de origen desde la lista de pedidos vinculados visibles para la cuenta.
+
 La autorización genera un aviso en la campana de Ángela Knorst para que marque **Enviado**. Puede registrar el despacho desde ese aviso. SIG verifica que la autorización siga vigente y guarda el envío por unidad. La autorización solo se confirma si se reconoce una cuenta activa única de Ángela. Para unidades ya autorizadas y sin evidencia de entrega o facturación, la migración crea el aviso si encuentra esa cuenta.
 
 El despacho, el registro de fecha física y la facturación son operaciones distintas. La fecha real se registra por unidad. Las facturas se adjuntan en **Parque → Operaciones**. Entregas muestra su estado y conserva el criterio de evidencia por chasis, factura vinculada a la unidad o referencia histórica inequívoca. Las unidades con evidencia confirmada de factura quedan fuera de **Por entregar**.

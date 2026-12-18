@@ -7,7 +7,7 @@ import { FiltersBar, FilterSelect } from "@/components/filters/FiltersBar";
 import { PageHeader, PageShell } from "@/components/layout/AppPrimitives";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
 import { DeliveryApprovals, DeliveryProgress, type DeliveryChecks, type DeliveryOrder } from "@/components/parque/DeliveryApprovals";
-import { PendingIndicators, type DeliveryPendingSummary } from "@/components/parque/PendingIndicators";
+import { PendingIndicators, type DeliveryPendingOrigin, type DeliveryPendingSummary } from "@/components/parque/PendingIndicators";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,7 +55,7 @@ type DeliveryUnit = Omit<DeliveryOrder, "etapa" | "modelos" | "unidades"> & {
   operacion_id: string; modelo: string; chasis: string | null; numero: number;
   etapa: DeliveryOrder["etapa"] | null; stock: keyof typeof stockBadge;
   facturada: boolean; entregada_en: string | null; mes_facturacion_previsto: string | null; en_circuito: boolean; controles: DeliveryChecks | null; enviado_en: string | null;
-  pendingSummary?: DeliveryPendingSummary[]; pendingStatus?: "loading" | "unavailable";
+  pendingSummary?: DeliveryPendingSummary[]; pendingStatus?: "loading" | "unavailable"; pendingOrigins?: DeliveryPendingOrigin[];
 };
 type PhysicalDetail = DeliveryUnit & {
   registro: null | { fecha: string; mes_facturacion_previsto: string | null; version: number; retroactiva: boolean };
@@ -72,6 +72,9 @@ const brandsRpc = supabase.rpc.bind(supabase) as unknown as
 const pendingRpc = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_resumen_pendientes_maquina", args: { p_unidades: string[] }) =>
     PromiseLike<{ data: DeliveryPendingSummary[] | null; error: Error | null }>;
+const originRpc = supabase.rpc.bind(supabase) as unknown as
+  (name: "maquinaria_origenes_pendientes_maquina", args: { p_unidades: string[] }) =>
+    PromiseLike<{ data: DeliveryPendingOrigin[] | null; error: Error | null }>;
 const unitRpc = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_ver_entrega_fisica" | "maquinaria_guardar_entrega_fisica", args: Record<string, unknown>) =>
     PromiseLike<{ data: PhysicalDetail | null; error: Error | null }>;
@@ -104,7 +107,7 @@ const columns: CompactListColumn<DeliveryUnit>[] = [
   { key:"pendientes",label:"Pendientes",kind:"text",width:"w-[84px] lg:w-[144px]",align:"center",
     className:rightCell,headerClassName:rightCell,
     value:r=>(r.pendingSummary?.reduce((sum,item)=>sum+item.cantidad,0) ?? 0)>0 ? "Con pendientes" : "—",
-    render:r=><PendingIndicators summary={r.pendingSummary} status={r.pendingStatus}/> },
+    render:r=><PendingIndicators summary={r.pendingSummary} status={r.pendingStatus} origins={r.pendingOrigins}/> },
   { key:"estado",label:"Estado",kind:"text",width:"w-[122px]",align:"center",className:rightCell,headerClassName:rightCell,value:statusLabel,render:r=><Availability row={r}/> },
   { key:"pasos",label:"Progreso",kind:"text",width:"w-[188px]",align:"center",className:rightCell,headerClassName:rightCell,value:r=>r.controles ? Object.values(r.controles).filter(c=>c==="listo").length+"/4" : "—",
     render:r=><div className="mx-auto max-w-[148px]"><DeliveryProgress checks={r.controles}/></div> },
@@ -242,16 +245,33 @@ export default function MaquinariaEntregas() {
       return data ?? [];
     },
   });
+  const origins = useQuery({
+    queryKey:["machine-delivery-pending-origins",user?.id,pageUnits],
+    enabled:Boolean(user?.id) && pageUnits.length>0,
+    refetchInterval:30_000,
+    queryFn:async()=>{
+      const {data,error}=await originRpc("maquinaria_origenes_pendientes_maquina",{p_unidades:pageUnits});
+      if(error && (error as Error & {code?:string}).code !== "PGRST202") throw error;
+      return data ?? [];
+    },
+  });
   const summaryByUnit = new Map<string,DeliveryPendingSummary[]>();
   for (const entry of pending.data ?? []) {
     const entries = summaryByUnit.get(entry.unidad_id) ?? [];
     entries.push(entry);
     summaryByUnit.set(entry.unidad_id,entries);
   }
+  const originsByUnit = new Map<string,DeliveryPendingOrigin[]>();
+  for (const entry of origins.data ?? []) {
+    const entries = originsByUnit.get(entry.unidad_id) ?? [];
+    entries.push(entry);
+    originsByUnit.set(entry.unidad_id,entries);
+  }
   const pendingStatus: DeliveryUnit["pendingStatus"] = pending.isError ? "unavailable" : pending.isPending ? "loading" : undefined;
   const rows = pageRows.map<DeliveryUnit>(row=>({
     ...row,
     pendingSummary:row.stock==="anulada" ? undefined : summaryByUnit.get(row.id),
+    pendingOrigins:originsByUnit.get(row.id),
     pendingStatus:row.stock==="anulada" || pending.data ? undefined : pendingStatus,
   }));
   const panelHeader = <>

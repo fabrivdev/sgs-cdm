@@ -42,6 +42,7 @@ export function DeliveryTaskOrigin({ task, canPlan, onSaved }: {task:DeliveryTas
     onSuccess:()=>{
       void client.invalidateQueries({queryKey:[deliveryTaskKey]});
       void client.invalidateQueries({queryKey:["machine-delivery-trade-in-alerts"]});
+      void client.invalidateQueries({queryKey:["machine-delivery-pending-origins"]});
       onSaved();
     },
   });

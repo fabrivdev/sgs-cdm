@@ -40,11 +40,15 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
       numero: 1, etapa: null, stock: "transito", facturada: false, entregada_en: null, bloqueada: false, en_circuito: false,
     },
   ];
+  const origin = { ...units[0], id: "origin", np: "NP0351", modelo: "JAGUAR 950", chasis: "50205288" };
   mocks.rpc.mockClear().mockImplementation(async (name, args) => {
-    const unit = units.find(row => row.id === args.p_unidad);
+    const unit = [...units,origin].find(row => row.id === args.p_unidad);
     if (name === "maquinaria_marcas_bandeja_entregas") return { data: [{ marca: "CLAAS" }] };
     if (name === "maquinaria_resumen_pendientes_maquina") return { data: [
       { unidad_id: "u1", tipo: "REPUESTOS", cantidad: 2, vencidos: 1 },
+    ] };
+    if (name === "maquinaria_origenes_pendientes_maquina") return { data: [
+      { unidad_id: "u1", origen_id: origin.id, np: origin.np, modelo: origin.modelo, chasis: origin.chasis },
     ] };
     if (name === "maquinaria_bandeja_entrega_unidades") return { data: units };
     if (name === "maquinaria_ver_entrega_fisica") return { data: { ...unit, registro: null, puede_registrar: false } };
@@ -67,13 +71,17 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   expect(within(table).getByLabelText("1 de 4 controles listos")).toBeTruthy();
   expect(within(table).getByRole("cell", { name: "LEXION 7600" })).toBeTruthy();
   expect(within(table).getByRole("cell", { name: "CONVIO 1230" })).toBeTruthy();
-  const pendingButtons = await within(table).findAllByRole("button",{name:"2 pendientes de la máquina"});
+  const pendingButtons = await within(table).findAllByRole("button",{name:"2 pendientes de la máquina · Vínculo a NP0351"});
   expect(pendingButtons).toHaveLength(1);
   fireEvent.click(pendingButtons[0]);
   expect(await screen.findByText("Pendientes abiertos de la máquina")).toBeTruthy();
   expect(screen.getByText("Repuestos")).toBeTruthy();
   expect(screen.getByText("1 vencido")).toBeTruthy();
-  fireEvent.click(pendingButtons[0]);
+  fireEvent.click(screen.getByRole("button",{name:/NP0351 · JAGUAR 950/}));
+  const originPanel = await screen.findByRole("dialog");
+  expect(await within(originPanel).findByRole("heading",{name:"NP0351 · JAGUAR 950"})).toBeTruthy();
+  expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_ver_entrega_fisica",{p_unidad:"origin"});
+  fireEvent.click(within(originPanel).getByRole("button",{name:"Cerrar"}));
   fireEvent.click(within(table).getByRole("button", { name: /abrir NP001 LEXION/i }));
 
   const panel = await screen.findByRole("dialog");
