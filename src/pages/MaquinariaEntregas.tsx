@@ -1,13 +1,12 @@
 import { useDeferredValue, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ClipboardList, Eye, FileText, Layers, MoreVertical, Package, Settings2, Tractor, Truck, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardList, Eye, FileText, Layers, MoreVertical, Package, Settings2, Tractor, Truck } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { FiltersBar, FilterSelect } from "@/components/filters/FiltersBar";
 import { PageHeader, PageShell } from "@/components/layout/AppPrimitives";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
-import { MobileRecord } from "@/components/lists/MobileRecord";
-import { DeliveryApprovals, DeliveryProgress, deliveryStageLabel, type DeliveryOrder } from "@/components/parque/DeliveryApprovals";
+import { DeliveryApprovals, DeliveryProgress, type DeliveryOrder } from "@/components/parque/DeliveryApprovals";
 import { SaleInvoiceButton, type SaleInvoiceLink } from "@/components/parque/SaleInvoiceButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,10 +15,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ResponsiveDrawer, ResponsiveDrawerBody, ResponsiveDrawerHeader } from "@/components/ui/responsive-drawer";
 import { useAuth } from "@/hooks/useAuth";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { supabase } from "@/integrations/supabase/client";
 import { deliveryTaskDate } from "@/lib/machineDeliveryTasks";
-import { cn } from "@/lib/utils";
 
 const views = [
   { value: "vigentes", label: "Por entregar" }, { value: "pendientes", label: "En aprobación" },
@@ -54,12 +51,13 @@ const unitRpc = supabase.rpc.bind(supabase) as unknown as
 const pageSize = 20;
 const dateLabel = (date: string | null) => date ? deliveryTaskDate(date) : "—";
 const monthLabel = (month: string) => new Intl.DateTimeFormat("es-PY",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(month+"T00:00:00Z"));
+const shortStage = {
+  comercial: "Fecha", documentos: "Docs.", servicios: "Servicios", gerencia: "Autorizar", autorizada: "Autorizada",
+} as const;
 const stageLabel = (row: DeliveryUnit) => {
-  if (row.stock === "entregada" || row.stock === "anulada") return "—";
-  if (!row.etapa) return "Espera disponibilidad";
-  if (row.bloqueada && row.etapa === "servicios") return "Servicios bloqueado";
-  if (row.etapa === "gerencia") return "Falta autorización";
-  return deliveryStageLabel({ etapa: row.etapa });
+  if (row.stock === "entregada" || row.stock === "anulada") return stockBadge[row.stock][0];
+  if (!row.etapa) return stockBadge[row.stock][0];
+  return row.bloqueada ? "Bloqueada" : shortStage[row.etapa];
 };
 
 function Availability({ row }: { row: DeliveryUnit }) {
@@ -72,26 +70,21 @@ function Billing({ row }: { row: DeliveryUnit }) {
   </Badge>;
 }
 const columns: CompactListColumn<DeliveryUnit>[] = [
-  { key:"np",label:"NP",kind:"text",width:"w-[7%]",value:r=>r.np },
-  { key:"maquina",label:"Cliente / Máquina",kind:"text",width:"w-[22%]",value:r=>r.modelo,
-    title:r=>[r.cliente,r.modelo].filter(Boolean).join(" · "), render:r=><div className="leading-5">
-      <div className="truncate text-[13px] font-medium">{r.cliente ?? "—"}</div>
-      <div className="truncate text-xs text-muted-foreground">{r.modelo}</div>
-    </div> },
-  { key:"chasis",label:"Chasis",kind:"text",width:"w-[10%]",hiddenBelow:"xl",value:r=>r.chasis },
-  { key:"stock",label:"Disponibilidad",kind:"text",width:"w-[11%]",value:r=>stockBadge[r.stock][0],render:r=><Availability row={r}/> },
-  { key:"pasos",label:"Progreso",kind:"text",width:"w-[12%]",hiddenBelow:"lg",value:stageLabel,
+  { key:"np",label:"NP",kind:"text",width:"w-[84px]",value:r=>r.np },
+  { key:"cliente",label:"Cliente",kind:"text",width:"w-auto",hiddenBelow:"lg",value:r=>r.cliente },
+  { key:"maquina",label:"Máquina",kind:"text",width:"w-auto",value:r=>r.modelo },
+  { key:"chasis",label:"Chasis",kind:"text",width:"w-[124px]",hiddenBelow:"xl",value:r=>r.chasis },
+  { key:"stock",label:"Disponibilidad",kind:"text",width:"w-[108px]",hiddenBelow:"lg",value:r=>stockBadge[r.stock][0],render:r=><Availability row={r}/> },
+  { key:"pasos",label:"Progreso",kind:"text",width:"w-[125px]",value:stageLabel,
     render:r=><DeliveryProgress row={{etapa:r.etapa,bloqueada:r.bloqueada}}/> },
-  { key:"etapa",label:"Estado actual",kind:"text",width:"w-[13%]",value:stageLabel },
-  { key:"responsable",label:"Responsable",kind:"text",width:"w-[13%]",value:r=>r.responsable },
-  { key:"factura",label:"Facturación",kind:"text",width:"w-[10%]",hiddenBelow:"xl",value:r=>r.facturada?"Facturada":"Pendiente",render:r=><Billing row={r}/> },
+  { key:"etapa",label:"Estado",kind:"text",width:"w-[88px]",value:stageLabel },
+  { key:"factura",label:"Facturación",kind:"text",width:"w-[102px]",hiddenBelow:"xl",value:r=>r.facturada?"Facturada":"Pendiente",render:r=><Billing row={r}/> },
 ];
-const mobileColumns: CompactListColumn<DeliveryUnit>[] = [
-  { ...columns[1],width:"w-[59%]",render:row=><MobileRecord primary={row.modelo} secondary={[row.np,row.cliente,row.chasis].filter(Boolean).join(" · ")} /> },
-  { ...columns[3],width:"w-[41%]",render:row=><MobileRecord primary={<Availability row={row} />}
-    secondary={row.stock === "entregada" ? (row.facturada ? "Facturada" : "Facturación pendiente")
-      : [stageLabel(row),row.responsable].filter(Boolean).join(" · ")} /> },
-];
+const mobileColumns = [columns[0], columns[2], columns[6]].map((column, index) => ({
+  ...column,
+  width: ["w-[72px]", "w-auto", "w-[78px]"][index],
+  render: (row: DeliveryUnit) => <span className="block truncate whitespace-nowrap">{String(column.value(row) ?? "—")}</span>,
+}));
 
 export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
   const { user } = useAuth();
@@ -112,7 +105,7 @@ export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
       setEditing(false);
       void client.invalidateQueries({queryKey:["machine-delivery-physical-unit",user?.id,detail.id]});
       void client.invalidateQueries({queryKey:["machine-delivery-units-inbox"]});
-      void client.invalidateQueries({queryKey:["machine-delivery-np"]});
+      void client.invalidateQueries({queryKey:["machine-delivery-unit-approval"]});
       toast.success("Entrega física registrada");
     },
     onError:error=>toast.error(error.message),
@@ -173,7 +166,6 @@ export default function MaquinariaEntregas() {
   const orderParam = params.get("pedido");
   const unit = params.get("unidad");
   const { user,isAdmin,roles,hasSectionAccess,hasModuloAccess } = useAuth();
-  const narrow = useIsMobile(1280);
   const [settings,setSettings] = useState(false);
   const selected = useQuery({
     queryKey:["machine-delivery-physical-unit",user?.id,unit],enabled:Boolean(unit),refetchInterval:30_000,
@@ -203,14 +195,13 @@ export default function MaquinariaEntregas() {
   };
   const close = ()=>{
     setSettings(false);
-    if (!narrow && trigger.current?.isConnected) trigger.current.focus();
     setParams(current=>{const next=new URLSearchParams(current);next.delete("unidad");return next;},{replace:true});
   };
   const rows = list.data?.slice(0,pageSize) ?? [];
   const panelHeader = <>
     <div className="min-w-0">
-      <h2 className="truncate text-[17px] font-semibold">{detail ? `${detail.np} · ${detail.modelo}` : "Entrega de máquina"}</h2>
-      {detail && <p className="mt-0.5 truncate text-xs text-muted-foreground">{[detail.cliente,detail.chasis].filter(Boolean).join(" · ")}</p>}
+      <h2 className="break-words text-base font-semibold">{detail ? `${detail.np} · ${detail.modelo}` : "Entrega de máquina"}</h2>
+      {detail && <p className="mt-0.5 break-words text-xs text-muted-foreground">{[detail.cliente,detail.chasis].filter(Boolean).join(" · ")}</p>}
     </div>
     {detail && <DropdownMenu>
       <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label="Opciones de la entrega"><MoreVertical className="size-4" /></Button></DropdownMenuTrigger>
@@ -240,16 +231,11 @@ export default function MaquinariaEntregas() {
         {canAttachInvoice && (detail.stock==="stock" || detail.stock==="entregada" || detail.facturada) && detail.stock!=="anulada" &&
           <UnitInvoice key={detail.id} detail={detail}/>}
       </>}
-      {detail.en_circuito && detail.stock!=="entregada" && detail.stock!=="anulada" &&
-        <DeliveryApprovals key={detail.operacion_id} operationId={detail.operacion_id}
-          editingSettings={settings} onSettingsSaved={()=>setSettings(false)}/>}
-      {!detail.en_circuito && detail.stock!=="entregada" && detail.stock!=="anulada" &&
-        <div className="space-y-2"><DeliveryProgress row={{etapa:null,bloqueada:false}}/>
-          <p className="text-xs text-muted-foreground">Secuencia de aprobación pendiente de disponibilidad de la NP.</p>
-        </div>}
+      {detail.stock!=="anulada" && <DeliveryApprovals key={detail.id} unitId={detail.id}
+        readOnly={detail.stock==="entregada"} editingSettings={settings} onSettingsSaved={()=>setSettings(false)}/>}
     </>}
   </>;
-  return <PageShell className={cn(unit && !narrow && "xl:grid xl:grid-cols-[minmax(0,1fr)_390px] xl:items-start xl:gap-4 xl:space-y-0 2xl:grid-cols-[minmax(0,1fr)_435px]")}>
+  return <PageShell>
     <div className="min-w-0 space-y-3">
     <PageHeader title="Aprobaciones de entrega" actions={orderParam && <Button size="sm" variant="outline" asChild><Link to="/entregas">Todas las NP</Link></Button>} />
     <FiltersBar search={{value:search,onChange:value=>{setPage(0);setSearch(value);},placeholder:"NP, cliente, máquina o chasis",ariaLabel:"Buscar entregas"}}
@@ -276,17 +262,10 @@ export default function MaquinariaEntregas() {
       <Button variant="outline" size="icon" aria-label="Página siguiente" disabled={(list.data?.length ?? 0)<=pageSize} onClick={()=>setPage(p=>p+1)}><ChevronRight className="size-4"/></Button>
     </div>}
     </div>
-    {unit && !narrow && <aside aria-label="Detalle de entrega" className="sticky top-3 flex max-h-[calc(100dvh-5.25rem)] min-w-0 flex-col overflow-hidden rounded-xl border bg-card">
-      <div className="flex shrink-0 items-center gap-1 border-b p-4 [&>div:first-child]:flex-1">
-        {panelHeader}
-        <Button variant="ghost" size="icon" aria-label="Cerrar detalle" onClick={close}><X className="size-4"/></Button>
-      </div>
-      <div className="min-h-0 space-y-4 overflow-y-auto p-4">{panelContent}</div>
-    </aside>}
-    {narrow && <ResponsiveDrawer open={Boolean(unit)} onOpenChange={opened=>{if(!opened)close();}} title="Entrega de máquina"
+    <ResponsiveDrawer open={Boolean(unit)} onOpenChange={opened=>{if(!opened)close();}} title="Entrega de máquina"
       onCloseAutoFocus={event=>{if(trigger.current?.isConnected){event.preventDefault();trigger.current.focus();}}}>
       <ResponsiveDrawerHeader className="flex items-center gap-1 pr-14 [&>div:first-child]:flex-1">{panelHeader}</ResponsiveDrawerHeader>
       <ResponsiveDrawerBody className="space-y-4">{panelContent}</ResponsiveDrawerBody>
-    </ResponsiveDrawer>}
+    </ResponsiveDrawer>
   </PageShell>;
 }

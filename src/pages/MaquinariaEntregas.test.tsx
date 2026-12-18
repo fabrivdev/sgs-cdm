@@ -1,0 +1,71 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import MaquinariaEntregas from "./MaquinariaEntregas";
+
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), width: 1400 }));
+vi.mock("@/hooks/use-mobile", () => ({
+  useIsMobile: (breakpoint = 768) => mocks.width < breakpoint,
+}));
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: { id: "admin" }, isAdmin: true, roles: [], hasSectionAccess: () => true, hasModuloAccess: () => false,
+  }),
+}));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: mocks.rpc } }));
+vi.mock("@/components/parque/SaleInvoiceButton", () => ({ SaleInvoiceButton: () => null }));
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", async (width) => {
+  mocks.width = width;
+  const units = [
+    {
+      id: "u1", operacion_id: "np-id", np: "NP001", cliente: "Cliente A", modelo: "LEXION 7600", chasis: "C850",
+      numero: 1, etapa: "comercial", stock: "stock", facturada: false, entregada_en: null, bloqueada: false, en_circuito: true,
+    },
+    {
+      id: "u2", operacion_id: "np-id", np: "NP001", cliente: "Cliente A", modelo: "CONVIO 1230", chasis: null,
+      numero: 1, etapa: null, stock: "transito", facturada: false, entregada_en: null, bloqueada: false, en_circuito: false,
+    },
+  ];
+  mocks.rpc.mockClear().mockImplementation(async (name, args) => {
+    const unit = units.find(row => row.id === args.p_unidad);
+    if (name === "maquinaria_bandeja_entrega_unidades") return { data: units };
+    if (name === "maquinaria_ver_entrega_fisica") return { data: { ...unit, registro: null, puede_registrar: false } };
+    if (name === "maquinaria_ver_aprobacion_maquina") return { data: {
+      ...unit, disponible: true, accion_mia: true, historial: [],
+      personas: { admin: true, comercial: { nombre: "Administración", mio: true },
+        documentos: { nombre: "Administración" }, servicios: { nombre: "Juliana Beck" }, gerencia: { nombre: "Diego Barreiro" } },
+      control: { bloqueada: false, pendientes: [], maquinas: [] },
+    } };
+    throw new Error(name);
+  });
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter><MaquinariaEntregas /></MemoryRouter></QueryClientProvider>);
+  const table = await screen.findByRole("table");
+  await within(table).findByRole("cell", { name: "LEXION 7600", exact: true });
+  expect(within(table).getAllByRole("row")).toHaveLength(3);
+  expect(within(table).queryByText("Juliana Beck")).toBeNull();
+  expect(within(table).getByRole("cell", { name: "LEXION 7600", exact: true })).toBeTruthy();
+  expect(within(table).getByRole("cell", { name: "CONVIO 1230", exact: true })).toBeTruthy();
+  fireEvent.click(within(table).getByRole("button", { name: /abrir NP001 LEXION/i }));
+
+  const panel = await screen.findByRole("dialog");
+  expect(await within(panel).findByText("Juliana Beck")).toBeTruthy();
+  expect(within(panel).getByRole("button", { name: /guardar fecha/i })).toBeTruthy();
+  expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_ver_aprobacion_maquina", { p_unidad: "u1" });
+  expect(mocks.rpc).not.toHaveBeenCalledWith("maquinaria_ver_aprobacion_maquina", { p_unidad: "u2" });
+});

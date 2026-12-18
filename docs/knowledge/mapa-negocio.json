@@ -2894,6 +2894,17 @@
       ]
     },
     {
+      "id": "entregas.aprobaciones",
+      "title": "Aprobaciones de entrega",
+      "module": "parque",
+      "description": "Una fila por máquina y acceso independiente con entregas.aprobaciones. La fecha la registra un administrador. Documentación, Servicios y autorización avanzan por unidad disponible. Servicios revisa las OS de su chasis y los pendientes compartidos de la NP. Observaciones y menciones quedan en el historial de la unidad. La bandeja excluye de Por entregar las máquinas con factura confirmada.",
+      "sources": [
+        "docs/knowledge/Aprobacion-entrega-maquinas.md",
+        "src/pages/MaquinariaEntregas.tsx",
+        "supabase/migrations/20261218100000_machine_delivery_unit_approval_flow.sql"
+      ]
+    },
+    {
       "id": "parque.operaciones",
       "title": "Operaciones y NP",
       "module": "parque",
