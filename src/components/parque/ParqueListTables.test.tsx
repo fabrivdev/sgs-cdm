@@ -6,7 +6,7 @@ import { StockMaquinasTab } from "./StockMaquinasTab";
 import { MaquinasTab } from "./MaquinasTab";
 import { ParqueTab } from "./ParqueTab";
 import ParqueClientes from "@/pages/ParqueClientes";
-import MaquinariaOperaciones, { OrdersTable } from "@/pages/MaquinariaOperaciones";
+import MaquinariaOperaciones, { OperationDrawer, OrdersTable } from "@/pages/MaquinariaOperaciones";
 
 const mocks=vi.hoisted(()=>({tables:{} as Record<string,Record<string,unknown>[]>,can:vi.fn(),errorTable:"",rpc:vi.fn(),transfer:vi.fn(),
   sheet:vi.fn((rows:unknown[][])=>({"!ref":"A1:Z3",rows})),json:vi.fn((rows:Record<string,unknown>[])=>({rows})),write:vi.fn()}));
@@ -22,7 +22,8 @@ vi.mock("@/integrations/supabase/client",()=>({supabase:{rpc:(...args: unknown[]
 },from:(table:string)=>{
   let rows=mocks.tables[table]??[];
   const result=()=>({data:rows,error:table===mocks.errorTable?{message:"Fixture read error"}:null});
-  const chain={select:()=>chain,order:()=>chain,eq:()=>chain,not:()=>chain,in:(key:string,values:unknown[])=>{rows=rows.filter(row=>values.includes(row[key]));return chain;},range:()=>Promise.resolve(result()),then:(resolve:(value:ReturnType<typeof result>)=>unknown)=>Promise.resolve(result()).then(resolve)};
+  const chain={select:()=>chain,order:()=>chain,eq:()=>chain,not:()=>chain,or:()=>chain,limit:()=>chain,
+    single:async()=>({...result(),data:rows[0]??null}),maybeSingle:async()=>({...result(),data:rows[0]??null}),in:(key:string,values:unknown[])=>{rows=rows.filter(row=>values.includes(row[key]));return chain;},range:()=>Promise.resolve(result()),then:(resolve:(value:ReturnType<typeof result>)=>unknown)=>Promise.resolve(result()).then(resolve)};
   return chain;
 }}}));
 vi.mock("xlsx",()=>({utils:{aoa_to_sheet:mocks.sheet,json_to_sheet:mocks.json,encode_cell:()=>"A1",book_new:()=>({}),book_append_sheet:vi.fn()},writeFile:mocks.write}));
@@ -303,4 +304,51 @@ describe("Parque and imports compact lists",()=>{
     expect(mocks.sheet.mock.calls[0][0]).toHaveLength(2);
     expect(mocks.sheet.mock.calls[0][0][1][0]).toBe("CLA119-1");
   });
+});
+
+it("mantiene pendiente la plataforma de una NP histórica con una sola máquina facturada", async () => {
+  const unitA = { id:"U1", linea_id:"L1", numero_unidad:1, estado:"EN_PARQUE", chasis:"COSECHADORA1", valor_facturado:500000, moneda:"USD" };
+  const unitB = { id:"U2", linea_id:"L2", numero_unidad:1, estado:"PENDIENTE", chasis:"PLATAFORMA2", valor_facturado:126000, moneda:"USD" };
+  const order = {id:"OP1",np_numero:"NP0101",np_fecha:"2026-07-16",cliente_nombre:"Cliente de prueba",
+    estado:"FACTURADA",unidades:2,unidades_facturadas:2,valor_facturado:626000};
+  const line = {operacion_id:order.id,marca:"CLAAS",condicion:"NUEVA",abastecimiento:"STOCK",cantidad:1,moneda_acordada:"USD"};
+  mocks.tables.maquinaria_operaciones_resumen = [order];
+  mocks.tables.maquinaria_operaciones = [order];
+  mocks.tables.maquinaria_operacion_lineas = [
+    {...line,id:"L1",modelo:"Cosechadora", producto:"COSECHADORAS",
+      datos_extraidos:{historico_pedido:{estado:"Completado",factura_numero:"0010010000123",factura_fecha:"2026-12-17"}}},
+    {...line,id:"L2",modelo:"Plataforma", producto:"PLATAFORMAS",
+      datos_extraidos:{historico_pedido:{estado:"Pendiente",valor_factura:126000}}},
+  ];
+  mocks.tables.maquinaria_unidades_operacion = [unitA,unitB];
+  setup(<OperationDrawer operationId={order.id} onOpenChange={vi.fn()} onEdit={vi.fn()} onChanged={vi.fn()}
+    billingSnapshot={{coveredUnitIds:new Set(["U1","U2"]),confirmedUnitIds:new Set(["U1"])}} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(await within(dialog).findByText("Facturación parcial")).toBeVisible();
+  expect(within(dialog).getByText("Entrega pendiente")).toBeVisible();
+  const invoiceSection = within(dialog).getByRole("heading",{name:"Facturación"}).closest("section");
+  expect(invoiceSection).toHaveTextContent("0010010000123");
+  expect(invoiceSection).toHaveTextContent("500.000,00");
+  expect(invoiceSection).not.toHaveTextContent("126.000,00");
+  const platform = within(dialog).getByText("Plataforma",{exact:true}).closest(".rounded-xl")!;
+  expect(platform).toHaveTextContent("Valor acordado");
+  expect(platform).toHaveTextContent("126.000,00");
+  cleanup();
+  const base = {
+    operacion_id:order.id,np_numero:order.np_numero,np_fecha:order.np_fecha,cliente_nombre:order.cliente_nombre,
+    comercial:null,marca:"CLAAS",producto:null,cantidad:1,condicion:"NUEVA",abastecimiento:"STOCK",
+    estado_fuente:"Pendiente",estado_operacion:"FACTURADA",estado_disponibilidad:null,disponibilidad_detalle:null,
+    estado_importacion_fuente:null,eta:null,ata:null,proveedor:null,factura_venta:null,factura_fecha:null,
+    costo_producto:null,valor_venta:126000,moneda_valor:"USD",observaciones:null,actualizado_en:"2026-12-18",es_historico:true,
+  };
+  setup(<OrdersTable rows={[
+    {...base,id:unitA.id,modelo:"Cosechadora",chasis:unitA.chasis},
+    {...base,id:unitB.id,modelo:"Plataforma",chasis:unitB.chasis},
+  ]} heading={key=>key} onSelect={vi.fn()} confirmedBillingUnitIds={new Set([unitA.id])}
+    entregaByUnitId={new Map([[unitA.id,unitA],[unitB.id,unitB]])}
+    estadoByOperacionId={new Map([[order.id,order.estado]])} stockChasisSet={new Set([unitB.chasis])}/>);
+  const table = screen.getByRole("table",{name:"Operaciones de máquinas"});
+  expect(within(table).getByRole("row",{name:/Cosechadora/})).toHaveTextContent("Facturado");
+  expect(within(table).getByRole("row",{name:/Plataforma/})).toHaveTextContent("Pendiente");
+
 });

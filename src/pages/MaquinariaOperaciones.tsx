@@ -193,12 +193,13 @@ function entregaStateFromUnit(
   operacionEstado: string | null | undefined,
   stockChasisSet: Set<string> | undefined,
   esHistorico = false,
+  billed = false,
 ): EntregaState {
   if (unitEstado === "EN_PARQUE" || unitEstado === "TRANSFERIDA") return "ENTREGADO";
   if (unitEstado === "CANCELADA") return "CANCELADA";
-  if (operacionEstado === "CERRADA" || (operacionEstado === "FACTURADA" && esHistorico)) return "ENTREGADO";
+  if (billed && (operacionEstado === "CERRADA" || (operacionEstado === "FACTURADA" && esHistorico))) return "ENTREGADO";
   const esParqueEligible = Boolean(normalizeMachineBrand(marca) && normalizeMachineBrand(marca) !== "OTROS");
-  if (!esParqueEligible && (operacionEstado === "FACTURADA" || operacionEstado === "CERRADA")) return "ENTREGADO";
+  if (billed && !esParqueEligible && operacionEstado === "FACTURADA") return "ENTREGADO";
   const normalizado = normalizarChasis(unitChasis);
   if (normalizado && stockChasisSet?.has(normalizado)) return "EN_STOCK";
   return "NO_DISPONIBLE";
@@ -305,26 +306,13 @@ function orderBillingState(
   const operationState = simpleOrderState(row.estado_operacion);
   if (unitState === "CANCELADA" || lineState === "CANCELADA" || operationState === "CANCELADA") return "CANCELADA";
 
-  // Una NP puede mezclar unidades facturadas y pendientes. Para operaciones
-  // actuales, solo una venta positiva encontrada por el mismo chasis confirma
-  // la facturacion de ESA unidad. El PDF y el estado agregado de la NP no son
-  // evidencia suficiente y no deben propagarse a sus hermanas.
-  if (!row.es_historico) {
-    // `undefined` significa que la comprobacion por chasis no termino. No se
-    // debe transformar un timeout o error de permisos en "Pendiente".
-    if (hasConfirmedChassisSale === undefined) return null;
-    return hasConfirmedChassisSale ? "COMPLETADO" : "PENDIENTE";
+  if (hasConfirmedChassisSale) return "COMPLETADO";
+  // Una línea legada puede tener una factura histórica sin chasis conciliado.
+  if (row.es_historico && (safeExtractedText(row.factura_venta) || row.factura_fecha ||
+    (lineState === "COMPLETADO" && ["FACTURADA", "EN_PARQUE", "TRANSFERIDA"].includes(unitState ?? "")))) {
+    return "COMPLETADO";
   }
-
-  // El historial importado no siempre tiene unidades/chasis reconciliables;
-  // conserva su evidencia documental previa sin afectar pedidos actuales.
-  if (
-    safeExtractedText(row.factura_venta)
-    || row.factura_fecha
-    || ["FACTURADA", "EN_PARQUE", "TRANSFERIDA"].includes(unitState ?? "")
-  ) return "COMPLETADO";
-  if (lineState !== "PENDIENTE") return lineState;
-  return operationState;
+  return hasConfirmedChassisSale === undefined ? null : "PENDIENTE";
 }
 
 async function fetchConfirmedBillingUnitIds(unitIds: string[]) {
@@ -983,7 +971,7 @@ export default function MaquinariaOperaciones() {
       if (billingState && !matchesMulti(orderState, billingState)) return false;
       if (!matchesMulti(condicion, orderRow.condicion)) return false;
       const unit = entregaByUnitId?.get(orderRow.id);
-      if (entrega.length && !matchesMulti(entrega, entregaStateFromUnit(unit?.estado, unit?.chasis, orderRow.marca, estadoByOperacionId?.get(orderRow.operacion_id), stockChasisSet, orderRow.es_historico))) return false;
+      if (entrega.length && !matchesMulti(entrega, entregaStateFromUnit(unit?.estado, unit?.chasis, orderRow.marca, estadoByOperacionId?.get(orderRow.operacion_id), stockChasisSet, orderRow.es_historico, billingState === "COMPLETADO"))) return false;
     }
     if (!matchesOperationFilters(row, { marca, modelo, tipo: tipoMaquina, vinculoNp: importsView ? vinculoNp : [] })) return false;
     const q = search.trim().toUpperCase();
@@ -1046,7 +1034,7 @@ export default function MaquinariaOperaciones() {
     { key: "condicion", label: "Condición", kind: "text", value: r => CONDITION_LABEL[(r as OrderRow).condicion ?? ""] ?? (r as OrderRow).condicion },
     { key: "origen", label: "Origen", kind: "text", value: r => SUPPLY_LABEL[(r as OrderRow).abastecimiento ?? ""] ?? null },
     { key: "facturacion", label: "Facturación", kind: "text", value: r => billingStateLabel(orderBillingState(r as OrderRow, entregaByUnitId?.get(r.id)?.estado, confirmedBillingUnitIds?.has(r.id)), billingLookupStatus) },
-    { key: "entrega", label: "Entrega", kind: "text", value: r => { const o = r as OrderRow; const u = entregaByUnitId?.get(o.id); const s = entregaStateFromUnit(u?.estado, u?.chasis, o.marca, estadoByOperacionId?.get(o.operacion_id), stockChasisSet, o.es_historico); return s ? ENTREGA_LABEL[s] : null; } },
+    { key: "entrega", label: "Entrega", kind: "text", value: r => { const o = r as OrderRow; const u = entregaByUnitId?.get(o.id); const s = entregaStateFromUnit(u?.estado, u?.chasis, o.marca, estadoByOperacionId?.get(o.operacion_id), stockChasisSet, o.es_historico, orderBillingState(o, u?.estado, confirmedBillingUnitIds?.has(o.id)) === "COMPLETADO"); return s ? ENTREGA_LABEL[s] : null; } },
     { key: "valor", label: "Valor", kind: "number", align: "right", value: r => (r as OrderRow).valor_venta == null ? null : Number((r as OrderRow).valor_venta) },
   ];
   const list = useSectionTable({ rows, columns, initialSort: { key: "fecha", direction: "desc" },
@@ -1205,7 +1193,7 @@ export default function MaquinariaOperaciones() {
 export function OrdersTable({ rows, heading, sort, onSelect, entregaByUnitId, confirmedBillingUnitIds, billingLookupStatus = "ready", estadoByOperacionId, stockChasisSet }: { rows: OrderRow[]; heading: (key: string) => React.ReactNode; sort?: SalesSort; onSelect: (row: OrderRow) => void; entregaByUnitId?: Map<string, { estado: string; chasis: string | null }>; confirmedBillingUnitIds?: Set<string>; billingLookupStatus?: BillingLookupStatus; estadoByOperacionId?: Map<string, string>; stockChasisSet?: Set<string> }) {
   const [mobileState, setMobileState] = useState("facturacion");
   const billing=(row:OrderRow)=>orderBillingState(row,entregaByUnitId?.get(row.id)?.estado,billingLookupStatus==="ready"?(confirmedBillingUnitIds?.has(row.id)??false):undefined);
-  const delivery=(row:OrderRow)=>{const unit=entregaByUnitId?.get(row.id);return entregaStateFromUnit(unit?.estado,unit?.chasis,row.marca,estadoByOperacionId?.get(row.operacion_id),stockChasisSet,row.es_historico);};
+  const delivery=(row:OrderRow)=>{const unit=entregaByUnitId?.get(row.id);return entregaStateFromUnit(unit?.estado,unit?.chasis,row.marca,estadoByOperacionId?.get(row.operacion_id),stockChasisSet,row.es_historico,billing(row) === "COMPLETADO");};
   const schema: {key:string;label:string;width:string;hiddenBelow?:"md"|"lg"}[]=[
     {key:"np",label:"NP",width:"md:w-[9%] lg:w-[8%]",hiddenBelow:"md"},
     {key:"fecha",label:"Fecha",width:"lg:w-[8%]",hiddenBelow:"lg"},
@@ -2053,7 +2041,7 @@ function OperationChassisValue({ unit, linkedImport, canEdit, onSaved }: { unit:
   return editing ? <div className="flex items-end gap-2"><Field label={`Unidad ${unit.numero_unidad} · Chasis`}><Input autoFocus value={value} onChange={(event) => setValue(event.target.value)} /></Field><Button variant="outline" size="sm" onClick={() => { setValue(unit.chasis ?? ""); setEditing(false); }}>Cancelar</Button><Button size="sm" onClick={save} disabled={saving}><Save className="mr-1.5 h-3.5 w-3.5" />Guardar</Button></div> : <div className="flex items-start justify-between gap-2"><KeyValueGrid className="min-w-0 flex-1 grid-cols-2 sm:grid-cols-2"><DetailValue label={`Unidad ${unit.numero_unidad}`} value={effectiveChassis} mono /><DetailValue label="Estado" value={UNIT_STATE_LABEL[unit.estado] ?? unit.estado} /></KeyValueGrid>{canEdit && !chassisComesFromImport && <Button variant="ghost" size="sm" className="h-7 px-2 text-[11px]" onClick={() => setEditing(true)}><Pencil className="h-3 w-3" /><span className="sr-only">Editar chasis</span></Button>}</div>;
 }
 
-function OperationLineValue({ line, units, canEdit, onSaved }: { line: any; units: any[]; canEdit: boolean; onSaved: () => void }) {
+function OperationLineValue({ line, units, billedIds, canEdit, onSaved }: { line: any; units: any[]; billedIds: ReadonlySet<string>; canEdit: boolean; onSaved: () => void }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(line.valor_acordado_unitario == null ? "" : String(line.valor_acordado_unitario));
   const [currency, setCurrency] = useState(line.moneda_acordada || "USD");
@@ -2063,16 +2051,19 @@ function OperationLineValue({ line, units, canEdit, onSaved }: { line: any; unit
     setCurrency(line.moneda_acordada || "USD");
   }, [line.valor_acordado_unitario, line.moneda_acordada]);
 
-  const billedUnits = units.filter((unit) => unit.valor_facturado != null && Number.isFinite(Number(unit.valor_facturado)));
-  const billedTotal = billedUnits.reduce((sum, unit) => sum + Number(unit.valor_facturado), 0);
-  const quantity = Number(line.cantidad) || units.length || 1;
+  const billable = units.filter(unit => unit.estado !== "CANCELADA");
+  const billedUnits = billable.filter(unit => billedIds.has(unit.id));
+  const quantity = units.length ? billable.length : Number(line.cantidad) || 1;
+  const historical = line.datos_extraidos?.historico_pedido;
   const agreedUnitValue = line.valor_acordado_unitario == null ? null : Number(line.valor_acordado_unitario);
   const remainingUnits = Math.max(quantity - billedUnits.length, 0);
-  const effectiveTotal = billedUnits.length > 0
-    ? billedTotal + (agreedUnitValue == null ? 0 : agreedUnitValue * remainingUnits)
-    : agreedUnitValue == null ? null : agreedUnitValue * quantity;
-  const fullyBilled = units.length > 0 && billedUnits.length === units.length;
-  const displayCurrency = billedUnits.find((unit) => unit.moneda)?.moneda || currency;
+  const agreedRemaining = remainingUnits === 0 ? null : agreedUnitValue != null ? agreedUnitValue * remainingUnits
+    : !billedUnits.length && historical?.valor_factura != null ? Number(historical.valor_factura) : null;
+  const billedTotal = billedUnits.reduce<number | null>((sum, unit) => unit.valor_facturado != null && Number.isFinite(Number(unit.valor_facturado))
+    ? (sum ?? 0) + Number(unit.valor_facturado) : sum, null);
+  const effectiveTotal = billedTotal != null ? billedTotal + (agreedRemaining ?? 0) : agreedRemaining;
+  const fullyBilled = quantity > 0 && billedUnits.length === quantity;
+  const displayCurrency = billedUnits.find(unit => unit.moneda)?.moneda || currency;
   const valueLabel = fullyBilled ? "Valor facturado" : billedUnits.length ? "Valor vigente" : "Valor acordado";
 
   const save = async () => {
@@ -2115,7 +2106,7 @@ function OperationLineValue({ line, units, canEdit, onSaved }: { line: any; unit
   </div>;
 }
 
-function OperationDrawer({ operationId, billingSnapshot, initialTab = "resumen", focusedTaskId, onOpenChange, onEdit, onChanged }: {
+export function OperationDrawer({ operationId, billingSnapshot, initialTab = "resumen", focusedTaskId, onOpenChange, onEdit, onChanged }: {
   operationId: string | null; billingSnapshot?: BillingSnapshot; initialTab?: string; focusedTaskId?: string;
   onOpenChange: (v: boolean) => void; onEdit: (id: string) => void; onChanged: () => void;
 }) {
@@ -2206,74 +2197,64 @@ function OperationDrawer({ operationId, billingSnapshot, initialTab = "resumen",
   useEffect(() => {
     setActiveTab(initialTab);
   }, [operationId, initialTab, focusedTaskId]);
-  const invoices = useMemo(() => {
-    if (!detail) return [];
-    const found = new Map<string, { numero: string | null; fecha: string | null; valor: number | null; moneda: string }>();
-    detail.lines.forEach((line: any) => {
-      const historical = line.datos_extraidos?.historico_pedido ?? {};
-      const numero = historical.factura_numero || historical.factura_venta || detail.factura_venta || null;
-      const fecha = historical.factura_fecha || detail.factura_fecha || null;
-      const lineUnits = detail.units.filter((unit: any) => unit.linea_id === line.id);
-      const billedUnits = lineUnits.filter((unit: any) => unit.valor_facturado != null);
-      const hasBillingEvidence = Boolean(numero || fecha || billedUnits.length || lineUnits.some((unit: any) => ["FACTURADA", "EN_PARQUE", "TRANSFERIDA"].includes(unit.estado)));
-      if (!hasBillingEvidence) return;
-      const billedValue = billedUnits.length ? billedUnits.reduce((sum: number, unit: any) => sum + Number(unit.valor_facturado), 0) : null;
-      const rawValue = billedValue ?? historical.valor_factura ?? historical.valor_venta ?? null;
-      const valor = rawValue == null || rawValue === "" ? null : Number(rawValue);
-      const moneda = billedUnits.find((unit: any) => unit.moneda)?.moneda || historical.moneda || line.moneda_acordada || "USD";
-      if (numero || fecha || valor != null) {
-        const key = `${numero ?? ""}|${fecha ?? ""}|${valor ?? ""}`;
-        found.set(key, { numero, fecha, valor: Number.isFinite(valor) ? valor : null, moneda });
-      }
-    });
-    if (!found.size && (detail.factura_venta || detail.factura_fecha || detail.valor_facturado != null)) {
-      found.set("summary", { numero: detail.factura_venta, fecha: detail.factura_fecha, valor: detail.valor_venta, moneda: detail.moneda_valor || "USD" });
-    }
-    return [...found.values()];
-  }, [detail]);
-  const detailStockChassis = new Set<string>((detail?.stock ?? []).map((stockRow: StockAssignmentRow) => normalizarChasis(stockRow.chasis)).filter(Boolean));
-  const isConcludedHistorical = Boolean(detail && (
-    detail.estado === "CERRADA"
-    || (detail.estado === "FACTURADA" && detail.lines.length > 0 && detail.lines.every((line: any) => Boolean(line.datos_extraidos?.historico_pedido)))
-  ));
-  const deliveryComplete = Boolean(detail?.units.length) && detail!.units.every((unit: any) => {
-    const line = detail!.lines.find((candidate: any) => candidate.id === unit.linea_id);
-    return entregaStateFromUnit(unit.estado, unit.chasis, line?.marca, detail!.estado, detailStockChassis, isConcludedHistorical) === "ENTREGADO";
-  });
-  const deliveredUnitsCount = detail?.units.filter((unit: any) => {
-    const line = detail.lines.find((candidate: any) => candidate.id === unit.linea_id);
-    return entregaStateFromUnit(unit.estado, unit.chasis, line?.marca, detail.estado, detailStockChassis, isConcludedHistorical) === "ENTREGADO";
-  }).length ?? 0;
-  const deliveryLabel = deliveryComplete ? "Entregado" : "Entrega pendiente";
-  const billedUnitsCount = Number(detail?.unidades_facturadas ?? 0);
-  const valueSummaryLabel = billedUnitsCount > 0 && billedUnitsCount >= Number(detail?.unidades ?? 0)
-    ? "Valor facturado"
-    : billedUnitsCount > 0 ? "Valor vigente" : "Valor acordado";
-  const detailValueTotals = useMemo(() => {
-    if (!detail) return {} as MoneyTotals;
-    return detail.lines.reduce((totals: MoneyTotals, line: any) => {
-      const lineUnits = detail.units.filter((unit: any) => unit.linea_id === line.id);
-      const billed = lineUnits.filter((unit: any) => unit.valor_facturado != null);
-      billed.forEach((unit: any) => addMoney(totals, unit.valor_facturado, unit.moneda || line.moneda_acordada));
-      const remaining = Math.max((Number(line.cantidad) || lineUnits.length || 1) - billed.length, 0);
-      if (remaining > 0 && line.valor_acordado_unitario != null) {
-        addMoney(totals, Number(line.valor_acordado_unitario) * remaining, line.moneda_acordada);
-      } else if (!billed.length) {
-        const historical = line.datos_extraidos?.historico_pedido ?? {};
-        addMoney(totals, historical.valor_factura ?? historical.valor_venta, historical.moneda);
-      }
-      return totals;
-    }, {} as MoneyTotals);
-  }, [detail]);
-  // El resumen usa exactamente la misma comprobacion por chasis que la lista.
-  // El PDF, el valor acordado y el estado agregado del pedido no cuentan.
-  const unitBillingCount = detail?.units.filter((unit: any) => orderBillingState(
-    { ...detail, es_historico: isConcludedHistorical },
-    unit.estado,
-    detailBillingStatus === "ready" ? (detailConfirmedBillingUnitIds?.has(unit.id) ?? false) : undefined,
-  ) === "COMPLETADO").length ?? 0;
-  const totalUnits = Number(detail?.unidades ?? 0);
+  const activeUnits = detail?.units.filter(unit => unit.estado !== "CANCELADA") ?? [];
+  const billingByUnit = new Map<string, SimpleOrderState | null>();
+  for (const unit of activeUnits) {
+    const line = detail?.lines.find(candidate => candidate.id === unit.linea_id);
+    const historical = line?.datos_extraidos?.historico_pedido;
+    billingByUnit.set(unit.id, orderBillingState({
+      estado_operacion: detail?.estado ?? null, estado_fuente: historical?.estado ?? null,
+      factura_venta: historical?.factura_numero || historical?.factura_venta || null,
+      factura_fecha: historical?.factura_fecha ?? null, es_historico: Boolean(historical),
+    }, unit.estado, detailBillingStatus === "ready" ? (detailConfirmedBillingUnitIds?.has(unit.id) ?? false) : undefined));
+  }
+  const billedIds = new Set(activeUnits.filter(unit => billingByUnit.get(unit.id) === "COMPLETADO").map(unit => unit.id));
+  const unitBillingCount = billedIds.size;
+  const cancelledUnits = (detail?.units.length ?? 0) - activeUnits.length;
+  const totalUnits = Math.max(activeUnits.length, Number(detail?.unidades ?? 0) - cancelledUnits);
   const billingComplete = totalUnits > 0 && unitBillingCount >= totalUnits;
+  const isConcludedHistorical = Boolean(detail && (
+    detail.estado === "CERRADA" || (detail.estado === "FACTURADA"
+      && detail.lines.length > 0 && detail.lines.every(line => Boolean(line.datos_extraidos?.historico_pedido)))
+  ));
+  const billingUnavailable = activeUnits.some(unit => billingByUnit.get(unit.id) === null);
+  const invoices = detail?.lines.flatMap(line => {
+    const units = activeUnits.filter(unit => unit.linea_id === line.id && billedIds.has(unit.id));
+    if (units.length === 0) return [];
+    const historical = line.datos_extraidos?.historico_pedido ?? {};
+    const amounts = units.filter(unit => unit.valor_facturado != null && Number.isFinite(Number(unit.valor_facturado)));
+    return [{
+      numero: historical.factura_numero || historical.factura_venta || (activeUnits.length === 1 ? detail.factura_venta : null),
+      fecha: historical.factura_fecha || (activeUnits.length === 1 ? detail.factura_fecha : null),
+      valor: amounts.length ? amounts.reduce((sum, unit) => sum + Number(unit.valor_facturado), 0) : null,
+      moneda: amounts.find(unit => unit.moneda)?.moneda || historical.moneda || line.moneda_acordada || "USD",
+    }];
+  }) ?? [];
+  const detailStockChassis = new Set<string>((detail?.stock ?? []).map(stockRow => normalizarChasis(stockRow.chasis)).filter(Boolean));
+  const deliveredUnitsCount = activeUnits.filter(unit => {
+    const line = detail?.lines.find(candidate => candidate.id === unit.linea_id);
+    return entregaStateFromUnit(unit.estado, unit.chasis, line?.marca, detail?.estado, detailStockChassis,
+      Boolean(line?.datos_extraidos?.historico_pedido), billedIds.has(unit.id)) === "ENTREGADO";
+  }).length;
+  const deliveryComplete = totalUnits > 0 && deliveredUnitsCount === totalUnits;
+  const deliveryLabel = deliveryComplete ? "Entregado" : "Entrega pendiente";
+  const summaryBillingState = simpleState === "CANCELADA" ? simpleState : billingComplete ? "COMPLETADO" : "PENDIENTE";
+  const summaryBillingLabel = billingUnavailable ? billingStateLabel(null, detailBillingStatus)
+    : unitBillingCount > 0 && !billingComplete ? "Facturación parcial" : SIMPLE_STATE_LABEL[summaryBillingState];
+  const valueSummaryLabel = billingComplete ? "Valor facturado" : unitBillingCount > 0 ? "Valor vigente" : "Valor acordado";
+  const detailValueTotals = detail?.lines.reduce((totals: MoneyTotals, line) => {
+    const lineUnits = activeUnits.filter(unit => unit.linea_id === line.id);
+    const billed = lineUnits.filter(unit => billedIds.has(unit.id));
+    billed.forEach(unit => addMoney(totals, unit.valor_facturado, unit.moneda || line.moneda_acordada));
+    const remaining = Math.max((lineUnits.length || (!detail.units.some(unit => unit.linea_id === line.id) ? Number(line.cantidad) : 0)) - billed.length, 0);
+    if (line.valor_acordado_unitario != null && remaining > 0) {
+      addMoney(totals, Number(line.valor_acordado_unitario) * remaining, line.moneda_acordada);
+    } else if (!billed.length && remaining > 0) {
+      const historical = line.datos_extraidos?.historico_pedido ?? {};
+      addMoney(totals, historical.valor_factura ?? historical.valor_venta, historical.moneda || "USD");
+    }
+    return totals;
+  }, {}) ?? {};
   const missingOriginCount = detail?.units.filter((unit: any) => {
     const line = detail.lines.find((candidate: any) => candidate.id === unit.linea_id);
     if (line?.abastecimiento === "IMPORTAR") return !detail.imports.some((item: ImportAssignmentRow) => item.unidad_id === unit.id);
@@ -2282,18 +2263,13 @@ function OperationDrawer({ operationId, billingSnapshot, initialTab = "resumen",
   }).length ?? 0;
   const missingAgreedValueCount = detail?.lines.filter((line: any) => {
     const lineUnits = detail.units.filter((unit: any) => unit.linea_id === line.id);
-    return line.valor_acordado_unitario == null && !lineUnits.every((unit: any) => unit.valor_facturado != null);
+    return line.valor_acordado_unitario == null && lineUnits.some(unit => !billedIds.has(unit.id)) && line.datos_extraidos?.historico_pedido?.valor_factura == null;
   }).length ?? 0;
-  const billingUnavailable = Boolean(detail?.units.some((unit: any) => {
-    const line = detail.lines.find((candidate: any) => candidate.id === unit.linea_id);
-    return orderBillingState({ ...detail, ...line, es_historico: isConcludedHistorical }, unit.estado,
-      detailBillingStatus === "ready" ? (detailConfirmedBillingUnitIds?.has(unit.id) ?? false) : undefined) === null;
-  }));
   const nextAction = simpleState === "CANCELADA"
     ? { title: "Pedido cancelado", detail: "No requiere ninguna acción." }
     : billingUnavailable
       ? { title: "Facturación no disponible", detail: "No se pudo confirmar la venta por chasis. El pedido no se marca como pendiente ni facturado hasta recuperar la consulta." }
-    : simpleState === "COMPLETADO" && deliveryComplete
+    : billingComplete && deliveryComplete
       ? { title: "Proceso completo", detail: "La facturación y la entrega ya están confirmadas." }
       : simpleState === "COMPLETADO"
         ? { title: "Falta confirmar la entrega", detail: `${Math.max(Number(detail?.unidades ?? 0) - deliveredUnitsCount, 1)} unidad(es) todavía no figuran como entregadas.` }
@@ -2356,7 +2332,7 @@ function OperationDrawer({ operationId, billingSnapshot, initialTab = "resumen",
     <ResponsiveDrawerHeader>
       <div className="flex items-start justify-between gap-3">
         <div><h2 className="text-[16px] font-semibold">{detail ? formatNpCode(detail.np_numero) : "Cargando..."}</h2><p className="text-[11px] text-muted-foreground">{detail?.cliente_nombre ?? "Cargando..."}</p></div>
-        {detail && <div className="flex flex-wrap items-start justify-end gap-1.5"><Badge variant="outline" className={cn("text-[10px]", simpleStateClass(simpleState))}>{SIMPLE_STATE_LABEL[simpleState]}</Badge><Badge variant="outline" className={cn("text-[10px]", deliveryComplete ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-600")}>{deliveryLabel}</Badge>{(canEditOrder || canDeleteOrder) && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="-mt-1 h-8 w-8 shrink-0" aria-label="Acciones del pedido"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-48">{canEditOrder && <DropdownMenuItem onClick={() => onEdit(operationId!)}><Pencil className="mr-2 h-4 w-4" />Editar pedido</DropdownMenuItem>}{canCancelOrder && <DropdownMenuItem onSelect={() => setCancelOrderDialogOpen(true)}>Anular pedido</DropdownMenuItem>}{canEditOrder && canDeleteOrder && <DropdownMenuSeparator />}{canDeleteOrder && <DropdownMenuItem onSelect={() => setDeleteOrderDialogOpen(true)} className="text-destructive focus:text-destructive"><Trash2 className="mr-2 h-4 w-4" />Eliminar pedido</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>}</div>}
+        {detail && <div className="flex flex-wrap items-start justify-end gap-1.5"><Badge variant="outline" className={cn("text-[10px]", billingStateClass(billingUnavailable ? null : summaryBillingState, detailBillingStatus))}>{summaryBillingLabel}</Badge><Badge variant="outline" className={cn("text-[10px]", deliveryComplete ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-600")}>{deliveryLabel}</Badge>{(canEditOrder || canDeleteOrder) && <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="-mt-1 h-8 w-8 shrink-0" aria-label="Acciones del pedido"><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-48">{canEditOrder && <DropdownMenuItem onClick={() => onEdit(operationId!)}><Pencil className="mr-2 h-4 w-4" />Editar pedido</DropdownMenuItem>}{canCancelOrder && <DropdownMenuItem onSelect={() => setCancelOrderDialogOpen(true)}>Anular pedido</DropdownMenuItem>}{canEditOrder && canDeleteOrder && <DropdownMenuSeparator />}{canDeleteOrder && <DropdownMenuItem onSelect={() => setDeleteOrderDialogOpen(true)} className="text-destructive focus:text-destructive"><Trash2 className="mr-2 h-4 w-4" />Eliminar pedido</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>}</div>}
       </div>
     </ResponsiveDrawerHeader>
     <ResponsiveDrawerBody>
@@ -2424,7 +2400,7 @@ function OperationDrawer({ operationId, billingSnapshot, initialTab = "resumen",
                     {lineUnits.map((unit: any) => <OperationChassisValue key={unit.id} unit={unit} linkedImport={detail.imports.find((item) => item.unidad_id === unit.id)} canEdit={canEditChasis && !isConcludedHistorical && detail.estado !== 'CANCELADA'} onSaved={() => { detailQuery.refetch(); onChanged(); }} />)}
                   </div>
                 )}
-                <OperationLineValue line={line} units={lineUnits} canEdit={canEditChasis && !["CANCELADA", "CERRADA"].includes(detail.estado) && !isConcludedHistorical} onSaved={() => { detailQuery.refetch(); onChanged(); }} />
+                <OperationLineValue line={line} units={lineUnits} billedIds={billedIds} canEdit={canEditChasis && !["CANCELADA", "CERRADA"].includes(detail.estado) && !isConcludedHistorical} onSaved={() => { detailQuery.refetch(); onChanged(); }} />
               </EntityCard>
             );
           })}</div></DetailSection>
