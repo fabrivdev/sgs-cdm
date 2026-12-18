@@ -11,6 +11,9 @@ import { MachineSaleNotificationDialog } from "@/components/parque/MachineSaleNo
 import { MachineStockReturnNotificationDialog } from "@/components/parque/MachineStockReturnNotificationDialog";
 import { deliveryTaskDate, useDeliveryTasks } from "@/lib/machineDeliveryTasks";
 
+import { DeliveryDispatchAlerts } from "@/components/parque/DeliveryDispatchAlerts";
+import { useConfirmDeliveryDispatch, useDeliveryDispatchAlerts } from "@/lib/machineDeliveryDispatch";
+
 type ServicioNotificacion = {
   id: string;
   fecha_programada: string | null;
@@ -23,6 +26,9 @@ export function NotificationsPanel({ count }: { count: number }) {
   const canSeeDelivery = hasModuloAccess("parque") && hasSectionAccess("parque.operaciones");
   const delivery = useDeliveryTasks(user?.id, { alerts: true });
   const deliveryAlerts = !delivery.isError ? delivery.data ?? [] : [];
+  const dispatch = useDeliveryDispatchAlerts(user?.id);
+  const confirmDispatch = useConfirmDeliveryDispatch();
+  const dispatchAlerts = dispatch.data ?? [];
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [serviceItems, setServiceItems] = useState<ServicioNotificacion[]>([]);
@@ -87,10 +93,10 @@ export function NotificationsPanel({ count }: { count: number }) {
     setMachineDialogOpen(true);
   };
 
-  const totalItems = serviceItems.length + appItems.length + deliveryAlerts.length;
-  const badgeCount = count + deliveryAlerts.length;
+  const totalItems = serviceItems.length + appItems.length + deliveryAlerts.length + dispatchAlerts.length;
+  const badgeCount = count + deliveryAlerts.length + dispatchAlerts.length;
   const unseenAppItems = appItems.filter((item) => !(item.visto_por ?? []).includes(user?.id ?? "")).length;
-  const unseenItems = serviceItems.length + unseenAppItems;
+  const unseenItems = serviceItems.length + unseenAppItems + dispatchAlerts.length;
   const isMachineSaleAlert = (notification: AppNotification | null) =>
     notification?.tipo === "venta_maquina_sin_parque"
     || notification?.tipo === "venta_maquina_reingreso";
@@ -125,6 +131,11 @@ export function NotificationsPanel({ count }: { count: number }) {
             Avisos de entrega no disponibles
             <Button variant="ghost" size="sm" onClick={() => void delivery.refetch()}>Reintentar</Button>
           </div>}
+          {dispatch.isError && <div role="alert" className="flex items-center justify-between gap-1 px-2 text-xs text-destructive">
+            Avisos de logística no disponibles
+            <Button variant="ghost" size="sm" onClick={() => void dispatch.refetch()}>Reintentar</Button>
+          </div>}
+          <DeliveryDispatchAlerts alerts={dispatchAlerts} confirm={confirmDispatch.mutate} busy={confirmDispatch.isPending} />
           {loading ? (
             <div className="px-2 py-6 text-center text-[12px] text-muted-foreground">Cargando...</div>
           ) : totalItems === 0 ? (

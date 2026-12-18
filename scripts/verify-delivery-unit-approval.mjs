@@ -4,7 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 
 const db = new PGlite();
 const id = n => "00000000-0000-0000-0000-" + String(n).padStart(12, "0");
-const admin = id(1), seller = id(2), service = id(3), manager = id(4), mentioned = id(5);
+const admin = id(1), seller = id(2), service = id(3), manager = id(4), mentioned = id(5), logistics = id(6), outsider = id(7);
 const ready = id(101), transit = id(102), historical = id(103), ambiguous = id(104), ambiguousSibling = id(105);
 const as = user => db.query("SELECT set_config('test.user_id',$1,false)", [user]);
 const rows = async (sql, params) => (await db.query(sql, params)).rows;
@@ -25,7 +25,7 @@ try {
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
       $$SELECT nullif(current_setting('test.user_id',true),'')::uuid$$;
     CREATE FUNCTION public.has_section_access(uuid,text) RETURNS boolean LANGUAGE sql STABLE AS
-      $$SELECT EXISTS (SELECT 1 FROM auth.users u WHERE u.id=$1)$$;
+      $$SELECT EXISTS (SELECT 1 FROM auth.users u WHERE u.id=$1 AND u.id NOT IN ('${logistics}','${outsider}'))$$;
     CREATE FUNCTION public.has_module_access(uuid,text) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT true$$;
     CREATE FUNCTION public.has_role(uuid,public.app_role) RETURNS boolean LANGUAGE sql STABLE AS
       $$SELECT $1='${admin}' AND $2='admin'$$;
@@ -54,14 +54,16 @@ try {
     "20261217140000_machine_delivery_approvals.sql", "20261217150000_machine_delivery_approval_inbox.sql",
     "20261217160000_machine_delivery_order_sequence.sql", "20261217170000_machine_delivery_physical_units.sql",
     "20261217180000_machine_delivery_hide_invoiced_inbox.sql", "20261218100000_machine_delivery_unit_approval_flow.sql",
+    "20261218110000_machine_delivery_parallel_checks_dispatch.sql",
   ]) await db.exec(await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8"));
 
   await db.exec(`
-    INSERT INTO auth.users VALUES ('${admin}'),('${seller}'),('${service}'),('${manager}'),('${mentioned}');
+    INSERT INTO auth.users VALUES ('${admin}'),('${seller}'),('${service}'),('${manager}'),('${mentioned}'),('${logistics}'),('${outsider}');
     INSERT INTO public.profiles VALUES
       ('${admin}',NULL,'Administrador',NULL,true),('${seller}',NULL,'Comercial',NULL,true),
       ('${service}',NULL,'Juliana Beck',NULL,true),('${manager}',NULL,'Diego Barreiro',NULL,true),
-      ('${mentioned}',NULL,'Persona mencionada',NULL,true);
+      ('${mentioned}',NULL,'Persona mencionada',NULL,true),
+      ('${logistics}',NULL,'Ángela María Knorst',NULL,true),('${outsider}',NULL,'Otra persona',NULL,true);
     INSERT INTO public.maquinaria_operaciones VALUES
       ('${id(10)}','NP0010','Cliente A',current_date,'Comercial','${seller}','ABASTECIMIENTO'),
       ('${id(11)}','NP0011','Cliente B',current_date,'Comercial','${seller}','ABASTECIMIENTO');
@@ -87,14 +89,17 @@ try {
   assert.equal((await inbox("entregadas")).find(r => r.id === ambiguousSibling)?.facturada, true);
   assert.equal((await inbox()).find(r => r.id === ambiguous)?.facturada, false);
   await assert.rejects(save(historical, "comercial", { fecha: "2099-01-01" }), /entregada/);
-  assert.equal((await inbox()).find(r => r.id === transit)?.en_circuito, false);
-  await assert.rejects(save(transit, "comercial", { fecha: "2099-01-01" }), /no está disponible/);
-  assert.equal((await save(ready, "comercial", { fecha: "2099-01-01" })).etapa, "documentos");
-  assert.equal((await save(ready, "documentos")).etapa, "servicios");
+  assert.equal((await inbox()).find(r => r.id === transit)?.controles.servicios, "bloqueado");
+  assert.equal((await save(transit, "documentos")).controles.documentos, "listo");
   assert.equal((await stage(transit)).fecha, null);
-  const comment = await save(ready, "comentario", { etapa: "servicios", motivo: "Revisado", menciones: [mentioned] });
-  assert.deepEqual(comment.historial[0].menciones, ["Persona mencionada"]);
-  assert.equal(comment.etapa, "servicios");
+  await assert.rejects(save(transit, "servicios", { motivo: "Prueba" }), /no está disponible/);
+  await assert.rejects(save(ready, "gerencia", { motivo: "Prueba" }), /requisitos pendientes/);
+  assert.equal((await save(ready, "comercial", { fecha: "2099-01-01" })).etapa, "documentos");
+  const mentionable = await rows("SELECT * FROM public.maquinaria_menciones_aprobacion_maquina($1)", [ready]);
+  assert.ok(mentionable.some(p => p.id === outsider));
+  const comment = await save(ready, "comentario", { etapa: "servicios", motivo: "Revisado", menciones: [mentioned, outsider] });
+  assert.deepEqual(comment.historial[0].menciones, ["Otra persona", "Persona mencionada"]);
+  assert.equal(comment.etapa, "documentos");
 
   await as(mentioned);
   assert.deepEqual((await inbox()).map(r => r.id), [ready]);
@@ -108,10 +113,28 @@ try {
   await db.exec("INSERT INTO public.ordenes_servicio_importadas VALUES ('READY-01','OS-01','Abierta',NULL)");
   await assert.rejects(save(ready, "servicios"), /OS de esta máquina/);
   await db.exec("UPDATE public.ordenes_servicio_importadas SET situacion_os='Cerrada' WHERE os_numero='OS-01'");
-  assert.equal((await save(ready, "servicios")).etapa, "gerencia");
+  const serviceFirst = await save(ready, "servicios");
+  assert.equal(serviceFirst.controles.servicios, "listo");
+  assert.equal(serviceFirst.controles.documentos, "pendiente");
+  await as(admin);
+  assert.equal((await save(ready, "documentos")).controles.servicios, "listo");
+  const reopened = await save(ready, "devolver", { etapa: "documentos", motivo: "Prueba" });
+  assert.equal(reopened.controles.documentos, "pendiente");
+  assert.equal(reopened.controles.servicios, "listo");
+  await save(ready, "documentos");
 
   await as(manager);
   assert.equal((await save(ready, "gerencia")).etapa, "autorizada");
+  await assert.rejects(rows("SELECT public.maquinaria_marcar_entrega_enviada($1)", [ready]), /no está asignado/);
+  assert.deepEqual(await rows("SELECT * FROM public.maquinaria_avisos_logistica_entrega()"), []);
+  await as(logistics);
+  assert.deepEqual((await rows("SELECT * FROM public.maquinaria_avisos_logistica_entrega()")).map(r=>r.unidad_id), [ready]);
+  await rows("SELECT public.maquinaria_marcar_entrega_enviada($1)", [ready]);
+  await rows("SELECT public.maquinaria_marcar_entrega_enviada($1)", [ready]);
+  assert.deepEqual(await rows("SELECT * FROM public.maquinaria_avisos_logistica_entrega()"), []);
+  await as(manager);
+  assert.equal((await stage(ready)).historial.filter(h=>h.accion==="enviada").length, 1);
+  assert.ok((await inbox()).find(r=>r.id===ready)?.enviado_en);
   const authorizedDetail = await rows("SELECT public.maquinaria_ver_entrega_fisica($1) AS info", [ready]);
   assert.equal(authorizedDetail[0].info.puede_registrar, true);
   await rows("SELECT public.maquinaria_guardar_entrega_fisica($1,(now() AT TIME ZONE 'America/Asuncion')::date,NULL,NULL,NULL)", [ready]);

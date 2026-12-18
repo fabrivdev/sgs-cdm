@@ -1,13 +1,12 @@
 import { useDeferredValue, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ClipboardList, Eye, FileText, Layers, MoreVertical, Package, Settings2, Tractor, Truck } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, FileText, MoreVertical, Settings2, Tractor, Truck } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { FiltersBar, FilterSelect } from "@/components/filters/FiltersBar";
 import { PageHeader, PageShell } from "@/components/layout/AppPrimitives";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
-import { DeliveryApprovals, DeliveryProgress, type DeliveryOrder } from "@/components/parque/DeliveryApprovals";
-import { SaleInvoiceButton, type SaleInvoiceLink } from "@/components/parque/SaleInvoiceButton";
+import { DeliveryApprovals, DeliveryProgress, type DeliveryChecks, type DeliveryOrder } from "@/components/parque/DeliveryApprovals";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,7 +33,7 @@ const stockBadge = {
 type DeliveryUnit = Omit<DeliveryOrder, "etapa" | "modelos" | "unidades"> & {
   operacion_id: string; modelo: string; chasis: string | null; numero: number;
   etapa: DeliveryOrder["etapa"] | null; stock: keyof typeof stockBadge;
-  facturada: boolean; entregada_en: string | null; mes_facturacion_previsto: string | null; en_circuito: boolean;
+  facturada: boolean; entregada_en: string | null; mes_facturacion_previsto: string | null; en_circuito: boolean; controles: DeliveryChecks | null; enviado_en: string | null;
 };
 type PhysicalDetail = DeliveryUnit & {
   registro: null | { fecha: string; mes_facturacion_previsto: string | null; version: number; retroactiva: boolean };
@@ -51,40 +50,38 @@ const unitRpc = supabase.rpc.bind(supabase) as unknown as
 const pageSize = 20;
 const dateLabel = (date: string | null) => date ? deliveryTaskDate(date) : "—";
 const monthLabel = (month: string) => new Intl.DateTimeFormat("es-PY",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(month+"T00:00:00Z"));
-const shortStage = {
-  comercial: "Fecha", documentos: "Docs.", servicios: "Servicios", gerencia: "Autorizar", autorizada: "Autorizada",
-} as const;
-const stageLabel = (row: DeliveryUnit) => {
-  if (row.stock === "entregada" || row.stock === "anulada") return stockBadge[row.stock][0];
-  if (!row.etapa) return stockBadge[row.stock][0];
-  return row.bloqueada ? "Bloqueada" : shortStage[row.etapa];
-};
+function statusLabel(row: DeliveryUnit) {
+  if (row.enviado_en) return "Enviada";
+  if (row.etapa === "autorizada" && row.stock !== "entregada") return "Autorizada";
+  return stockBadge[row.stock][0];
+}
 
 function Availability({ row }: { row: DeliveryUnit }) {
-  const [label,tone] = stockBadge[row.stock];
+  const label = statusLabel(row);
+  const tone = row.enviado_en || row.etapa === "autorizada" ? stockBadge.entregada[1] : stockBadge[row.stock][1];
   return <Badge className={`whitespace-nowrap text-[10px] ${tone}`} variant="outline">{label}</Badge>;
 }
 function Billing({ row }: { row: DeliveryUnit }) {
   return <Badge className={row.facturada ? "text-[10px] text-emerald-800" : "text-[10px] text-muted-foreground"} variant="outline">
-    {row.facturada ? "Facturada" : "Pendiente"}
+    {row.facturada ? "Facturada" : "Facturación pendiente"}
   </Badge>;
 }
 const columns: CompactListColumn<DeliveryUnit>[] = [
-  { key:"np",label:"NP",kind:"text",width:"w-[84px]",value:r=>r.np },
-  { key:"cliente",label:"Cliente",kind:"text",width:"w-auto",hiddenBelow:"lg",value:r=>r.cliente },
-  { key:"maquina",label:"Máquina",kind:"text",width:"w-auto",value:r=>r.modelo },
-  { key:"chasis",label:"Chasis",kind:"text",width:"w-[124px]",hiddenBelow:"xl",value:r=>r.chasis },
-  { key:"stock",label:"Disponibilidad",kind:"text",width:"w-[108px]",hiddenBelow:"lg",value:r=>stockBadge[r.stock][0],render:r=><Availability row={r}/> },
-  { key:"pasos",label:"Progreso",kind:"text",width:"w-[125px]",value:stageLabel,
-    render:r=><DeliveryProgress row={{etapa:r.etapa,bloqueada:r.bloqueada}}/> },
-  { key:"etapa",label:"Estado",kind:"text",width:"w-[88px]",value:stageLabel },
-  { key:"factura",label:"Facturación",kind:"text",width:"w-[102px]",hiddenBelow:"xl",value:r=>r.facturada?"Facturada":"Pendiente",render:r=><Billing row={r}/> },
+  { key:"np",label:"NP",kind:"text",width:"w-[90px]",value:r=>r.np,className:"font-medium tabular-nums" },
+  { key:"cliente",label:"Cliente",kind:"text",width:"w-[29%]",hiddenBelow:"lg",value:r=>r.cliente },
+  { key:"maquina",label:"Máquina",kind:"text",width:"w-auto",value:r=>r.modelo,className:"font-medium" },
+  { key:"chasis",label:"Chasis",kind:"text",width:"w-[130px]",hiddenBelow:"xl",value:r=>r.chasis },
+  { key:"estado",label:"Estado",kind:"text",width:"w-[105px]",value:statusLabel,render:r=><Availability row={r}/> },
+  { key:"pasos",label:"Progreso",kind:"text",width:"w-[153px]",value:r=>r.controles ? Object.values(r.controles).filter(c=>c==="listo").length+"/4" : "—",
+    render:r=><DeliveryProgress checks={r.controles}/> },
+  { key:"fecha",label:"Entrega prevista",kind:"text",width:"w-[125px]",hiddenBelow:"xl",value:r=>dateLabel(r.fecha),className:"tabular-nums" },
 ];
-const mobileColumns = [columns[0], columns[2], columns[6]].map((column, index) => ({
-  ...column,
-  width: ["w-[72px]", "w-auto", "w-[78px]"][index],
-  render: (row: DeliveryUnit) => <span className="block truncate whitespace-nowrap">{String(column.value(row) ?? "—")}</span>,
-}));
+const mobileColumns: CompactListColumn<DeliveryUnit>[] = [
+  {...columns[0],width:"w-[62px]"},
+  {...columns[2],width:"w-auto",render:r=><span className="block truncate whitespace-nowrap">{r.modelo}</span>},
+  {...columns[4],width:"w-[74px]"},
+  {...columns[5],width:"w-[58px]"},
+];
 
 export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
   const { user } = useAuth();
@@ -111,7 +108,7 @@ export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
     onError:error=>toast.error(error.message),
   });
   return <section className="space-y-2">
-      {detail.puede_registrar && !editing && <Button className="w-full" variant="outline" onClick={()=>setEditing(true)}>
+      {detail.puede_registrar && !editing && <Button size="sm" variant="outline" onClick={()=>setEditing(true)}>
         <Truck className="mr-1 size-4"/>{detail.registro ? "Corregir entrega registrada" : "Registrar entrega realizada"}
       </Button>}
     {(detail.registro || detail.stock==="entregada") && <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -132,30 +129,6 @@ export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
   </section>;
 }
 
-function UnitInvoice({ detail }: { detail: PhysicalDetail }) {
-  const client = useQueryClient();
-  const links = useQuery({
-    queryKey: ["machine-delivery-invoice-link", detail.id],
-    queryFn: async (): Promise<SaleInvoiceLink[]> => {
-      const { data, error } = await supabase.from("maquinaria_facturas_venta_unidades")
-        .select("documento_id,unidad_operacion_id").eq("unidad_operacion_id",detail.id);
-      if (error) throw error;
-      return data ?? [];
-    },
-  });
-  if (links.isError) return <Button size="sm" variant="outline" onClick={() => void links.refetch()}>Reintentar consulta de factura</Button>;
-  if (links.isPending || links.data.length) return null;
-  return <SaleInvoiceButton singleUnit operationId={detail.operacion_id} links={links.data}
-    units={[{id:detail.id,linea_id:detail.id,numero_unidad:detail.numero,chasis:detail.chasis}]}
-    lines={[{id:detail.id,modelo:detail.modelo}]} onSaved={() => {
-      void links.refetch();
-      void client.invalidateQueries({queryKey:["machine-delivery-physical-unit"]});
-      void client.invalidateQueries({queryKey:["machine-delivery-units-inbox"]});
-      void client.invalidateQueries({queryKey:["machine-operations"]});
-      void client.invalidateQueries({queryKey:["machine-operation-detail",detail.operacion_id]});
-    }} />;
-}
-
 export default function MaquinariaEntregas() {
   const [params,setParams] = useSearchParams();
   const [search,setSearch] = useState("");
@@ -165,7 +138,7 @@ export default function MaquinariaEntregas() {
   const term = useDeferredValue(search.trim());
   const orderParam = params.get("pedido");
   const unit = params.get("unidad");
-  const { user,isAdmin,roles,hasSectionAccess,hasModuloAccess } = useAuth();
+  const { user,isAdmin,hasSectionAccess,hasModuloAccess } = useAuth();
   const [settings,setSettings] = useState(false);
   const selected = useQuery({
     queryKey:["machine-delivery-physical-unit",user?.id,unit],enabled:Boolean(unit),refetchInterval:30_000,
@@ -187,7 +160,6 @@ export default function MaquinariaEntregas() {
   });
   const detail = selected.data;
   const mayOpenOrder = hasModuloAccess("parque") && hasSectionAccess("parque.operaciones");
-  const canAttachInvoice = mayOpenOrder && (isAdmin || roles.includes("jefatura"));
   const open = (row:DeliveryUnit,source?:HTMLElement)=>{
     trigger.current=source ?? document.getElementById(`delivery-open-${row.id}`);
     setSettings(false);
@@ -227,35 +199,30 @@ export default function MaquinariaEntregas() {
           <Availability row={detail}/><Billing row={detail}/>
           {detail.fecha && !detail.entregada_en && <span className="text-xs text-muted-foreground">Entrega prevista · {dateLabel(detail.fecha)}</span>}
         </div>
-        <PhysicalDelivery key={`${detail.id}:${detail.registro?.version}`} detail={detail}/>
-        {canAttachInvoice && (detail.stock==="stock" || detail.stock==="entregada" || detail.facturada) && detail.stock!=="anulada" &&
-          <UnitInvoice key={detail.id} detail={detail}/>}
       </>}
       {detail.stock!=="anulada" && <DeliveryApprovals key={detail.id} unitId={detail.id}
         readOnly={detail.stock==="entregada"} editingSettings={settings} onSettingsSaved={()=>setSettings(false)}/>}
+      {!settings && <PhysicalDelivery key={`${detail.id}:${detail.registro?.version}`} detail={detail}/>}
     </>}
   </>;
   return <PageShell>
     <div className="min-w-0 space-y-3">
     <PageHeader title="Aprobaciones de entrega" actions={orderParam && <Button size="sm" variant="outline" asChild><Link to="/entregas">Todas las NP</Link></Button>} />
-    <FiltersBar search={{value:search,onChange:value=>{setPage(0);setSearch(value);},placeholder:"NP, cliente, máquina o chasis",ariaLabel:"Buscar entregas"}}
-      actions={<div className="hidden items-center gap-1 min-[1450px]:flex" aria-label="Totales de esta página" title="Totales de esta página">
-        <Badge variant="outline" className="gap-1"><ClipboardList className="size-3.5"/>{rows.filter(r=>r.stock!=="entregada"&&r.stock!=="anulada").length} Por entregar</Badge>
-        <Badge variant="outline" className="gap-1 border-emerald-200 bg-emerald-50 text-emerald-800"><Package className="size-3.5"/>{rows.filter(r=>r.stock==="stock").length} En stock</Badge>
-        <Badge variant="outline" className="gap-1"><Layers className="size-3.5"/>{rows.filter(r=>r.stock==="sin_stock").length} Sin stock</Badge>
-      </div>}>
+    <FiltersBar search={{value:search,onChange:value=>{setPage(0);setSearch(value);},placeholder:"NP, cliente, máquina o chasis",ariaLabel:"Buscar entregas"}}>
       <FilterSelect label="Estado" value={view} options={views} placeholder="Estado" onChange={value=>{setPage(0);setView(value);}}/>
     </FiltersBar>
-    <CompactListTable rows={rows} id={row=>row.id} label="Entregas de máquinas"
+    <div className="overflow-hidden rounded-lg border bg-card">
+    <CompactListTable className="[&_td]:py-1 [&_th]:bg-muted/55" rows={rows} id={row=>row.id} label="Entregas de máquinas"
       columns={columns} mobileColumns={mobileColumns} onSelect={open}
       rowClassName={row=>row.id===unit ? "bg-primary/10 hover:bg-primary/15 [&>td:first-child]:border-l-2 [&>td:first-child]:border-l-primary" : ""}
       status={list.isPending ? <span role="status">Cargando entregas…</span> :
         list.isError ? <div role="alert" className="space-y-2"><p>{list.error.message}</p>
           <Button variant="outline" size="sm" onClick={()=>void list.refetch()}>Reintentar</Button></div> :
           !list.data?.length ? "No hay máquinas para este filtro." : undefined}
-      actions={{width:"w-11",render:row=><Button id={`delivery-open-${row.id}`} variant="ghost" size="icon"
+      actions={{width:"w-9 sm:w-11",render:row=><Button className="size-8 sm:size-9" id={`delivery-open-${row.id}`} variant="ghost" size="icon"
         aria-label={`Abrir ${row.np} ${row.modelo} unidad ${row.numero}`} onClick={event=>{event.stopPropagation();open(row,event.currentTarget);}}>
         <Eye className="size-4"/></Button>}}/>
+    </div>
     {(page>0 || (list.data?.length ?? 0)>pageSize) && <div className="flex items-center justify-end gap-2">
       <Button variant="outline" size="icon" aria-label="Página anterior" disabled={!page} onClick={()=>setPage(p=>p-1)}><ChevronLeft className="size-4"/></Button>
       <span className="text-xs text-muted-foreground">Página {page+1}</span>
@@ -265,7 +232,7 @@ export default function MaquinariaEntregas() {
     <ResponsiveDrawer open={Boolean(unit)} onOpenChange={opened=>{if(!opened)close();}} title="Entrega de máquina"
       onCloseAutoFocus={event=>{if(trigger.current?.isConnected){event.preventDefault();trigger.current.focus();}}}>
       <ResponsiveDrawerHeader className="flex items-center gap-1 pr-14 [&>div:first-child]:flex-1">{panelHeader}</ResponsiveDrawerHeader>
-      <ResponsiveDrawerBody className="space-y-4">{panelContent}</ResponsiveDrawerBody>
+      <ResponsiveDrawerBody className="space-y-3">{panelContent}</ResponsiveDrawerBody>
     </ResponsiveDrawer>
   </PageShell>;
 }

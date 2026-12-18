@@ -1,18 +1,16 @@
 # Aprobación de entrega de máquinas
 
-**Entregas → Aprobaciones** presenta una fila por máquina. La vista inicial **Por entregar** incluye unidades en stock, en tránsito y sin stock. La secuencia indica la etapa vigente. El detalle abre el panel de SIG, lateral en escritorio y desde abajo en el teléfono. Los responsables aparecen en el detalle. El menú de tres puntos contiene Ajustes, Máquinas de la NP y Nota de pedido.
+**Entregas → Aprobaciones** muestra una fila por máquina y un indicador de cuatro controles. Cada control tiene su propio estado. El panel de detalle es lateral en escritorio y se abre desde abajo en el teléfono. Los responsables aparecen dentro del detalle. El menú de tres puntos contiene Ajustes, Máquinas de la NP y el enlace a la Nota de pedido para quienes tienen permiso de Parque → Operaciones.
 
-La fecha, la revisión documental, la confirmación de Servicios y la autorización final se registran por unidad. Si una máquina está disponible, puede avanzar y entregarse aunque otra de la misma NP siga en tránsito. Los permisos de acceso a Entregas se gestionan con la sección `entregas.aprobaciones`. El acceso a la Nota de pedido requiere el permiso independiente de Parque → Operaciones.
+- **Fecha prevista.** La registra un administrador de SIG con acceso a Entregas.
+- **Documentación.** Administración puede aprobarla incluso mientras la máquina está en tránsito. Por defecto, actúa un administrador con acceso a Entregas.
+- **Máquina lista.** Juliana Beck puede aprobarla cuando la máquina esté disponible y se hayan resuelto sus OS y los pendientes compartidos de la NP. Documentación puede seguir pendiente.
+- **Autorización.** Diego Barreiro autoriza cuando hay fecha, documentación y preparación confirmadas para esa máquina. SIG comprueba la disponibilidad y que los controles de Servicios sigan vigentes.
 
-- **Fecha de entrega.** La registra un administrador de SIG con acceso a Entregas.
-- **Documentación.** Se asigna a Administración. Por defecto, aprueba un administrador con acceso a Entregas.
-- **Máquina lista.** Juliana Beck confirma la preparación. Debe estar identificado el chasis, sus OS deben estar cerradas o anuladas y los pendientes compartidos de la NP, incluidos Repuestos, deben resolverse.
-- **Autorización.** Diego Barreiro autoriza. SIG vuelve a comprobar las OS de esa máquina y los pendientes compartidos.
+Los ajustes de administrador permiten reabrir un control con motivo. Al reabrirlo se invalida la autorización y se conservan los demás controles. Las observaciones y menciones quedan en el historial de la máquina. El selector de menciones incluye cuentas activas de SIG. La asignación de responsables y la consulta de la ficha requieren los permisos correspondientes.
 
-El historial guarda etapa, autor, fecha, observación y personas mencionadas. Cada etapa admite observaciones al aprobar o mediante el historial. Las menciones están disponibles para cuentas activas con permiso de Entregas, y dan acceso a la máquina mencionada. Un administrador puede intervenir con motivo, devolver la unidad a una etapa anterior y cambiar responsables de documentación, servicios o gerencia para esa máquina.
+La autorización genera un aviso en la campana de Ángela Knorst para que marque **Enviado**. Puede registrar el despacho desde ese aviso. SIG verifica que la autorización siga vigente y guarda el envío por unidad. La autorización solo se confirma si se reconoce una cuenta activa única de Ángela. Para unidades ya autorizadas y sin evidencia de entrega o facturación, la migración crea el aviso si encuentra esa cuenta.
 
-**Entrega física** guarda la fecha real por unidad y, si corresponde, el mes de facturación previsto. Gerencia confirma entregas autorizadas. El administrador puede registrar entregas anteriores o corregir fechas con motivo. Las facturas se emiten en TOTVS y se pueden documentar desde SIG para la unidad correspondiente aunque otra de la NP siga pendiente.
+El despacho, el registro de fecha física y la facturación son operaciones distintas. La fecha real se registra por unidad. Las facturas se adjuntan en **Parque → Operaciones**. Entregas muestra su estado y conserva el criterio de evidencia por chasis, factura vinculada a la unidad o referencia histórica inequívoca. Las unidades con evidencia confirmada de factura quedan fuera de **Por entregar**.
 
-Una venta confirmada por chasis, una factura vinculada por unidad o un número de factura histórico atribuible a una sola máquina la clasifica como **Entregada** en la bandeja. El número histórico puede provenir de la línea de pedido de una sola unidad o de una ficha de importación vinculada directamente a la unidad y su NP. Una factura acreditada no genera una fecha física. Las unidades facturadas siguen visibles en **Entregadas** y **Todas**.
-
-La migración conserva las fechas, aprobaciones vigentes e historial del circuito anterior por NP. Las confirmaciones de Servicios y Gerencia conservadas se vuelven a asociar al control de cada máquina. Verificación local con `node scripts/verify-delivery-unit-approval.mjs`.
+Verificación local con `node scripts/verify-delivery-unit-approval.mjs` y pruebas de la bandeja a 390 y 1440 píxeles.
