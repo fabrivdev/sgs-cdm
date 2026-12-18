@@ -55,6 +55,7 @@ try {
     "20261217160000_machine_delivery_order_sequence.sql", "20261217170000_machine_delivery_physical_units.sql",
     "20261217180000_machine_delivery_hide_invoiced_inbox.sql", "20261218100000_machine_delivery_unit_approval_flow.sql",
     "20261218110000_machine_delivery_parallel_checks_dispatch.sql",
+    "20261218120000_machine_delivery_inbox_filters.sql",
   ]) await db.exec(await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8"));
 
   await db.exec(`
@@ -79,6 +80,9 @@ try {
   `);
 
   const inbox = (view = "vigentes") => rows("SELECT * FROM public.maquinaria_bandeja_entrega_unidades('', $1)", [view]);
+  const filtered = (availability = null, check = null, date = null, offset = 0, limit = 21) =>
+    rows("SELECT * FROM public.maquinaria_bandeja_entrega_unidades('', 'vigentes', $1, $2, NULL, NULL, $3, $4, $5)",
+      [offset, limit, availability, check, date]);
   await as(seller);
   await assert.rejects(save(ready, "comercial", { fecha: "2099-01-01" }), /Solo el responsable/);
   await as(admin);
@@ -92,9 +96,14 @@ try {
   assert.equal((await inbox()).find(r => r.id === transit)?.controles.servicios, "bloqueado");
   assert.equal((await save(transit, "documentos")).controles.documentos, "listo");
   assert.equal((await stage(transit)).fecha, null);
+  assert.deepEqual((await filtered("transito", "bloqueada", "sin_fecha", 0, 1)).map(r => r.id), [transit]);
+  assert.deepEqual(await filtered("transito", "bloqueada", "sin_fecha", 1, 1), []);
+  assert.deepEqual(await filtered("transito", "documentos"), []);
   await assert.rejects(save(transit, "servicios", { motivo: "Prueba" }), /no está disponible/);
   await assert.rejects(save(ready, "gerencia", { motivo: "Prueba" }), /requisitos pendientes/);
   assert.equal((await save(ready, "comercial", { fecha: "2099-01-01" })).etapa, "documentos");
+  assert.deepEqual((await filtered("stock", "documentos", "con_fecha")).map(r => r.id), [ready]);
+  assert.deepEqual(await filtered("stock", "documentos", "siete_dias"), []);
   const mentionable = await rows("SELECT * FROM public.maquinaria_menciones_aprobacion_maquina($1)", [ready]);
   assert.ok(mentionable.some(p => p.id === outsider));
   const comment = await save(ready, "comentario", { etapa: "servicios", motivo: "Revisado", menciones: [mentioned, outsider] });
@@ -103,6 +112,7 @@ try {
 
   await as(mentioned);
   assert.deepEqual((await inbox()).map(r => r.id), [ready]);
+  assert.deepEqual(await filtered("transito"), []);
   await assert.rejects(stage(transit), /Sin acceso/);
   await assert.rejects(save(ready, "servicios"), /Solo el responsable/);
 
@@ -140,7 +150,7 @@ try {
   await rows("SELECT public.maquinaria_guardar_entrega_fisica($1,(now() AT TIME ZONE 'America/Asuncion')::date,NULL,NULL,NULL)", [ready]);
   assert.equal((await inbox("entregadas")).find(r => r.id === ready)?.facturada, false);
   assert.equal((await inbox()).find(r => r.id === transit)?.stock, "transito");
-  console.log("Aprobación independiente, permisos, historial, bloqueos y facturación comprobados.");
+  console.log("Aprobación, filtros paginados, permisos, despacho y facturación comprobados.");
 } catch (error) {
   console.error(error.message, error.code ?? '', error.where ?? '', error.position ?? '');
   process.exitCode = 1;

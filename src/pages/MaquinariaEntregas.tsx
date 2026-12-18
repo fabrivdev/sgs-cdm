@@ -30,6 +30,26 @@ const stockBadge = {
   entregada: ["Entregada", "border-emerald-200 bg-emerald-50 text-emerald-800"],
   anulada: ["Anulada", "text-muted-foreground"],
 } as const;
+const availabilityOptions = [
+  { value: "todas", label: "Todas" },
+  ...Object.entries(stockBadge).map(([value, [label]]) => ({ value, label })),
+];
+const checkOptions = [
+  { value: "todas", label: "Todos" },
+  { value: "documentos", label: "Documentación pendiente" },
+  { value: "servicios", label: "Preparación pendiente" },
+  { value: "bloqueada", label: "Servicios en espera" },
+  { value: "gerencia", label: "Lista para autorizar" },
+];
+const dateOptions = [
+  { value: "todas", label: "Cualquier fecha" },
+  { value: "sin_fecha", label: "Sin fecha prevista" },
+  { value: "con_fecha", label: "Con fecha prevista" },
+  { value: "siete_dias", label: "Próximos 7 días" },
+  { value: "vencida", label: "Fecha vencida" },
+];
+const defaultFilters = { availability: "todas", check: "todas", date: "todas" };
+
 type DeliveryUnit = Omit<DeliveryOrder, "etapa" | "modelos" | "unidades"> & {
   operacion_id: string; modelo: string; chasis: string | null; numero: number;
   etapa: DeliveryOrder["etapa"] | null; stock: keyof typeof stockBadge;
@@ -41,7 +61,8 @@ type PhysicalDetail = DeliveryUnit & {
 };
 const inboxRpc = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_bandeja_entrega_unidades", args: {
-    p_busqueda: string; p_estado: string; p_desde: number; p_limite: number; p_operacion?: string;
+    p_busqueda: string; p_estado: string; p_desde: number; p_limite: number; p_operacion: string | null;
+    p_unidad?: null; p_disponibilidad?: string | null; p_control?: string | null; p_fecha?: string | null;
   }) => PromiseLike<{ data: DeliveryUnit[] | null; error: Error | null }>;
 const unitRpc = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_ver_entrega_fisica" | "maquinaria_guardar_entrega_fisica", args: Record<string, unknown>) =>
@@ -66,15 +87,16 @@ function Billing({ row }: { row: DeliveryUnit }) {
     {row.facturada ? "Facturada" : "Facturación pendiente"}
   </Badge>;
 }
+const rightCell = "sm:border-l sm:border-border/60 sm:px-3";
 const columns: CompactListColumn<DeliveryUnit>[] = [
   { key:"np",label:"NP",kind:"text",width:"w-[90px]",value:r=>r.np,className:"font-medium tabular-nums" },
-  { key:"cliente",label:"Cliente",kind:"text",width:"w-[29%]",hiddenBelow:"lg",value:r=>r.cliente },
+  { key:"cliente",label:"Cliente",kind:"text",width:"w-[25%]",hiddenBelow:"lg",value:r=>r.cliente },
   { key:"maquina",label:"Máquina",kind:"text",width:"w-auto",value:r=>r.modelo,className:"font-medium" },
   { key:"chasis",label:"Chasis",kind:"text",width:"w-[130px]",hiddenBelow:"xl",value:r=>r.chasis },
-  { key:"estado",label:"Estado",kind:"text",width:"w-[105px]",value:statusLabel,render:r=><Availability row={r}/> },
-  { key:"pasos",label:"Progreso",kind:"text",width:"w-[153px]",value:r=>r.controles ? Object.values(r.controles).filter(c=>c==="listo").length+"/4" : "—",
-    render:r=><DeliveryProgress checks={r.controles}/> },
-  { key:"fecha",label:"Entrega prevista",kind:"text",width:"w-[125px]",hiddenBelow:"xl",value:r=>dateLabel(r.fecha),className:"tabular-nums" },
+  { key:"estado",label:"Estado",kind:"text",width:"w-[122px]",align:"center",className:rightCell,headerClassName:rightCell,value:statusLabel,render:r=><Availability row={r}/> },
+  { key:"pasos",label:"Progreso",kind:"text",width:"w-[188px]",align:"center",className:rightCell,headerClassName:rightCell,value:r=>r.controles ? Object.values(r.controles).filter(c=>c==="listo").length+"/4" : "—",
+    render:r=><div className="mx-auto max-w-[148px]"><DeliveryProgress checks={r.controles}/></div> },
+  { key:"fecha",label:"Entrega prevista",kind:"text",width:"w-[140px]",hiddenBelow:"xl",align:"center",headerClassName:rightCell,value:r=>dateLabel(r.fecha),className:rightCell+" tabular-nums" },
 ];
 const mobileColumns: CompactListColumn<DeliveryUnit>[] = [
   {...columns[0],width:"w-[62px]"},
@@ -133,7 +155,12 @@ export default function MaquinariaEntregas() {
   const [params,setParams] = useSearchParams();
   const [search,setSearch] = useState("");
   const [view,setView] = useState("vigentes");
+  const [filters,setFilters] = useState(defaultFilters);
   const [page,setPage] = useState(0);
+  const updateFilter = (key: keyof typeof defaultFilters, value: string) => {
+    setPage(0);
+    setFilters(current => ({...current,[key]:value}));
+  };
   const trigger = useRef<HTMLElement | null>(null);
   const term = useDeferredValue(search.trim());
   const orderParam = params.get("pedido");
@@ -149,10 +176,17 @@ export default function MaquinariaEntregas() {
     },
   });
   const list = useQuery({
-    queryKey:["machine-delivery-units-inbox",user?.id,view,term,page,orderParam],refetchInterval:30_000,
+    queryKey:["machine-delivery-units-inbox",user?.id,view,term,page,orderParam,filters],refetchInterval:30_000,
     queryFn:async()=>{
+      const hasFilters = Object.values(filters).some(value => value !== "todas");
       const {data,error}=await inboxRpc("maquinaria_bandeja_entrega_unidades",{
-        p_busqueda:term,p_estado:view,p_desde:page*pageSize,p_limite:pageSize+1,p_operacion:orderParam ?? undefined,
+        p_busqueda:term,p_estado:view,p_desde:page*pageSize,p_limite:pageSize+1,p_operacion:orderParam,
+        ...(hasFilters ? {
+          p_unidad:null,
+          p_disponibilidad:filters.availability === "todas" ? null : filters.availability,
+          p_control:filters.check === "todas" ? null : filters.check,
+          p_fecha:filters.date === "todas" ? null : filters.date,
+        } : {}),
       });
       if(error) throw error;
       return data ?? [];
@@ -181,7 +215,7 @@ export default function MaquinariaEntregas() {
         {isAdmin && detail.en_circuito && detail.stock!=="entregada" && detail.stock!=="anulada" &&
           <DropdownMenuItem onSelect={()=>setSettings(true)}><Settings2 className="mr-2 size-4"/>Ajustes</DropdownMenuItem>}
         <DropdownMenuItem onSelect={()=>{
-          setPage(0);setSearch("");setView("todas");setSettings(false);
+          setPage(0);setSearch("");setView("todas");setFilters(defaultFilters);setSettings(false);
           setParams({pedido:detail.operacion_id});
         }}><Tractor className="mr-2 size-4"/>Máquinas de la NP</DropdownMenuItem>
         {mayOpenOrder && <DropdownMenuItem asChild><Link to={`/parque-operaciones?operacion=${detail.operacion_id}`}>
@@ -208,8 +242,16 @@ export default function MaquinariaEntregas() {
   return <PageShell>
     <div className="min-w-0 space-y-3">
     <PageHeader title="Aprobaciones de entrega" actions={orderParam && <Button size="sm" variant="outline" asChild><Link to="/entregas">Todas las NP</Link></Button>} />
-    <FiltersBar search={{value:search,onChange:value=>{setPage(0);setSearch(value);},placeholder:"NP, cliente, máquina o chasis",ariaLabel:"Buscar entregas"}}>
-      <FilterSelect label="Estado" value={view} options={views} placeholder="Estado" onChange={value=>{setPage(0);setView(value);}}/>
+    <FiltersBar search={{value:search,onChange:value=>{setPage(0);setSearch(value);},placeholder:"NP, cliente, máquina o chasis",ariaLabel:"Buscar entregas"}}
+      activeCount={Number(view !== "vigentes") + Object.values(filters).filter(value => value !== "todas").length}
+      onClear={()=>{setPage(0);setSearch("");setView("vigentes");setFilters(defaultFilters);}}>
+      <FilterSelect label="Vista" placeholder="Por entregar" value={view} options={views} onChange={value=>{setPage(0);setView(value);}}/>
+      <FilterSelect label="Disponibilidad" placeholder="Todas" width="w-[164px]" value={filters.availability} options={availabilityOptions}
+        onChange={value=>updateFilter("availability",value)}/>
+      <FilterSelect label="Control" placeholder="Todos" width="w-[215px]" value={filters.check} options={checkOptions}
+        onChange={value=>updateFilter("check",value)}/>
+      <FilterSelect label="Entrega prevista" placeholder="Cualquier fecha" width="w-[174px]" value={filters.date} options={dateOptions}
+        onChange={value=>updateFilter("date",value)}/>
     </FiltersBar>
     <div className="overflow-hidden rounded-lg border bg-card">
     <CompactListTable className="[&_td]:py-1 [&_th]:bg-muted/55" rows={rows} id={row=>row.id} label="Entregas de máquinas"
@@ -219,7 +261,7 @@ export default function MaquinariaEntregas() {
         list.isError ? <div role="alert" className="space-y-2"><p>{list.error.message}</p>
           <Button variant="outline" size="sm" onClick={()=>void list.refetch()}>Reintentar</Button></div> :
           !list.data?.length ? "No hay máquinas para este filtro." : undefined}
-      actions={{width:"w-9 sm:w-11",render:row=><Button className="size-8 sm:size-9" id={`delivery-open-${row.id}`} variant="ghost" size="icon"
+      actions={{width:"w-9 sm:w-12",render:row=><Button className="size-8 sm:size-9" id={`delivery-open-${row.id}`} variant="ghost" size="icon"
         aria-label={`Abrir ${row.np} ${row.modelo} unidad ${row.numero}`} onClick={event=>{event.stopPropagation();open(row,event.currentTarget);}}>
         <Eye className="size-4"/></Button>}}/>
     </div>

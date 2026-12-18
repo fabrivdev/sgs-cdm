@@ -16,6 +16,7 @@ export type CompactListColumn<T> = SalesColumn<T> & {
   render?: (row: T) => ReactNode;
   title?: (row: T) => string;
   className?: string;
+  headerClassName?: string;
 };
 const visibility = {
   sm: ["hidden sm:table-column", "hidden sm:table-cell"],
@@ -62,7 +63,7 @@ export function CompactListTable<T>({ rows, columns, mobileColumns, id, label, s
       {actions && <col className={actions.width} />}</colgroup>
     <TableHeader className="sticky top-0 z-10 bg-card"><TableRow>{displayedColumns.map((column, index) => <TableHead key={column.key}
       style={column.stickyLeft == null ? undefined : {position:"sticky",left:column.stickyLeft,zIndex:20,background:"hsl(var(--card))"}}
-      className={cn("h-9 overflow-hidden whitespace-nowrap px-1 text-[12px] sm:px-2 max-md:[&_button]:min-h-11 max-md:[&_span]:whitespace-normal max-md:[&_span]:overflow-visible", axis(column.align), column.hiddenBelow && visibility[column.hiddenBelow][1])}
+      className={cn("h-9 overflow-hidden whitespace-nowrap px-1 text-[12px] sm:px-2 max-md:[&_button]:min-h-11 max-md:[&_span]:whitespace-normal max-md:[&_span]:overflow-visible", axis(column.align), column.hiddenBelow && visibility[column.hiddenBelow][1], column.headerClassName)}
       aria-sort={sort?.key === column.key ? sort.direction === "asc" ? "ascending" : "descending" : "none"}>
       <div className="flex min-w-0 items-center gap-1">
         <div className="min-w-0 flex-1">{heading && !(phone && mobileColumns && onSort) ? heading(column.key) : onSort ? <SalesSortButton label={column.label} kind={column.kind} align={column.align}
