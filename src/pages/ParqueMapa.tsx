@@ -2,9 +2,6 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, MapPin, MapPinOff, Tractor, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ClientePanel } from "@/components/parque/ClientePanel";
-import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { FiltersBar, FilterSelect } from "@/components/filters/FiltersBar";
 import { KpiItem, KpiStrip, PageHeader, PageShell, Panel, SectionHeader } from "@/components/layout/AppPrimitives";
 import { cargarTodo } from "@/hooks/useCatalogos";
@@ -13,7 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import {
   ALL, UNKNOWN_ZONE, ageOptions, departments, districts, filterParkMap, groupParkMap, parkMapTotals, prepareParkMap, zoneId,
-  type MappedMachine, type ParkMapClient, type ParkMapMachine,
+  type ParkMapClient, type ParkMapMachine,
 } from "@/features/park-map/model";
 
 const number = new Intl.NumberFormat("es-PY");
@@ -38,7 +35,7 @@ function useParkMapData(userId: string | undefined) {
           .select("id,cliente_id,marca,marca_nombre,subgrupo,subgrupo_personalizado,modelo_tipo,serie,anio,localidad,activo")
           .eq("activo", true).order("id").abortSignal(signal)),
         cargarTodo<ParkMapClient>(supabase.from("clientes")
-          .select("id,nombre,ruc,cod_entidad,localidad,region").order("id").abortSignal(signal)),
+          .select("id,nombre,ruc,cod_entidad,localidad,region,direccion").order("id").abortSignal(signal)),
       ]);
       return prepareParkMap(machines, clients, year());
     },
@@ -129,48 +126,14 @@ function ZoneRanking({ rows, total, selected, onSelect }: {
   </Panel>;
 }
 
-function LocationReview({ machines, onSelect }: { machines: MappedMachine[]; onSelect: (id: string) => void }) {
-  const [open,setOpen] = useState(false);
-  const clients = new Map<string,{ name: string; machines: string[] }>();
-  for (const machine of machines) {
-    if (!machine.sourceClientId || !machine.client) continue;
-    const entry = clients.get(machine.sourceClientId) ?? { name: machine.client.name, machines: [] };
-    entry.machines.push([machine.model,machine.serial].filter(Boolean).join(" · "));
-    clients.set(machine.sourceClientId,entry);
-  }
-  if (!clients.size) return null;
-  const rows = [...clients].sort(([,a],[,b]) => a.name.localeCompare(b.name,"es"));
-  return <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger asChild><Button size="sm" variant="outline"><MapPin className="mr-1.5 size-4" aria-hidden />Revisar ubicaciones</Button></PopoverTrigger>
-    <PopoverContent align="end" className="w-[min(22rem,calc(100vw-2rem))] p-0">
-      <Command label="Clientes con máquinas sin ubicación completa">
-        <CommandInput placeholder="Buscar cliente, modelo o chasis" />
-        <CommandList>
-          <CommandEmpty>Sin coincidencias.</CommandEmpty>
-          {rows.map(([id,client]) => <CommandItem key={id} value={id} keywords={[client.name,...client.machines]} onSelect={()=>{
-            setOpen(false);
-            onSelect(id);
-          }}>
-            <span className="min-w-0">
-              <span className="block truncate">{client.name}</span>
-              <span className="block truncate text-xs text-muted-foreground">{client.machines[0]}{client.machines.length > 1 && ` · +${client.machines.length - 1}`}</span>
-            </span>
-          </CommandItem>)}
-        </CommandList>
-      </Command>
-    </PopoverContent>
-  </Popover>;
-}
-
 export default function ParqueMapa() {
-  const { user,can,hasSectionAccess } = useAuth();
+  const { user } = useAuth();
   const query = useParkMapData(user?.id);
   const [brand, setBrand] = useState(ALL);
   const [type, setType] = useState(ALL);
   const [age, setAge] = useState(ALL);
   const [department, setDepartment] = useState<string | null>(null);
   const [district, setDistrict] = useState<string | null>(null);
-  const [clientId,setClientId] = useState<string | null>(null);
   const options = (field: "brand" | "type", label: string) => [{ value: ALL, label },
     ...[...new Set(query.data?.map(row => row[field]))].sort((a, b) => a.localeCompare(b, "es")).map(value => ({ label: value, value }))];
   const filtered = useMemo(() => filterParkMap(query.data ?? [], brand, type, age), [query.data, brand, type, age]);
@@ -182,8 +145,7 @@ export default function ParqueMapa() {
   const unknownName = selectedDepartment ? "Sin distrito" : "Sin ubicación";
   const ranked = zones.filter(zone => zone.machines > 0)
     .sort((a, b) => b.clients - a.clients || b.machines - a.machines || a.name.localeCompare(b.name, "es"));
-  const unknownMachines = groups.get(UNKNOWN_ZONE) ?? [];
-  const unknown = parkMapTotals(unknownMachines);
+  const unknown = parkMapTotals(groups.get(UNKNOWN_ZONE) ?? []);
   const ranking: RankedZone[] = unknown.machines ? [...ranked, { id: UNKNOWN_ZONE, name: unknownName, ...unknown }] : ranked;
   const clientsInScope = parkMapTotals(scoped).clients;
   const selectedZone = district ?? (department === UNKNOWN_ZONE ? UNKNOWN_ZONE : null);
@@ -197,8 +159,7 @@ export default function ParqueMapa() {
   const resetZone = () => { setDepartment(null); setDistrict(null); };
   const filterCount = [brand, type, age].filter(value => value !== ALL).length;
   return <PageShell>
-    <PageHeader title="Mapa del parque" actions={can("parque:gestionar") && hasSectionAccess("parque.clientes") &&
-      <LocationReview machines={unknownMachines} onSelect={setClientId} />} />
+    <PageHeader title="Mapa del parque" />
     <FiltersBar mobileContext={scopeName} activeCount={filterCount} onClear={() => { setBrand(ALL); setType(ALL); setAge(ALL); }}>
       <FilterSelect label="Marca" options={options("brand", "Todas")} value={brand} onChange={setBrand} placeholder="Todas" />
       <FilterSelect label="Tipo de máquina" options={options("type", "Todos")} value={type} onChange={setType} placeholder="Todos" />
@@ -222,6 +183,5 @@ export default function ParqueMapa() {
         <ZoneRanking rows={ranking} total={clientsInScope} selected={district ?? department} onSelect={selectZone} />
       </div>
     </>}
-    {clientId && <ClientePanel clienteId={clientId} open onOpenChange={open=>{if (!open) setClientId(null);}} onChanged={()=>{}} />}
   </PageShell>;
 }

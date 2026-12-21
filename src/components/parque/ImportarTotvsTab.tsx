@@ -848,6 +848,9 @@ export function ImportarTotvsTab({ onChanged }: { onChanged: () => void }) {
         const { error } = await supabase.from("clientes").upsert(chunk as any, { onConflict: "id" });
         if (error) throw error;
       }
+      if (preview.clientesNuevos.length || preview.clientesActualizados.length) {
+        void queryClient.invalidateQueries({ queryKey: ["park-map"] });
+      }
 
       if (preview.bundleFiles && newSystemBundle) {
         const resultado = await persistNewSystemBundle({

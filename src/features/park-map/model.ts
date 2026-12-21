@@ -18,8 +18,9 @@ export const ageOptions = [
 type Machine = Tables<"parque_maquinas">;
 type Client = Tables<"clientes">;
 export type ParkMapMachine = Pick<Machine, "id" | "cliente_id" | "marca" | "marca_nombre" | "subgrupo" | "subgrupo_personalizado" | "modelo_tipo" | "serie" | "anio" | "localidad" | "activo">;
-export type ParkMapClient = Pick<Client, "id" | "nombre" | "ruc" | "cod_entidad" | "localidad" | "region">;
+export type ParkMapClient = Pick<Client, "id" | "nombre" | "ruc" | "cod_entidad" | "localidad" | "region" | "direccion">;
 export type MapLocation = { departmentId: string; districtId?: string; source: "machine" | "client" };
+type ZoneLocation = Omit<MapLocation, "source">;
 
 function placeKey(value: string | null | undefined) {
   return (value ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toUpperCase()
@@ -43,45 +44,122 @@ districtsByName.set("SANTA ROSA", districts.filter(row => placeKey(row.name).sta
 districtsByName.set("CAMPO 9", districts.filter(row => row.id === "0512"));
 districtsByName.set("DR JUAN EULOGIO ESTIGARRIBIA", districts.filter(row => row.id === "0512"));
 
-function locate(locality: string | null, region?: string | null): Pick<MapLocation, "departmentId" | "districtId"> | null {
-  const parts = (locality ?? "").split(/\s+[-–—/]\s+|[,;]/).map(placeKey).filter(Boolean);
-  const mentionedDepartments = new Set(parts.flatMap(part => departmentIds.has(part) ? [departmentIds.get(part)!] : []));
+const splitPlace = (value: string | null) => (value ?? "").split(/\s+[-–—/]\s+|[,;|\n]/);
+const knownPlace = (part: string) => departmentIds.has(part) || districtsByName.has(part);
+
+function locate(parts: string[], region?: string | null): ZoneLocation | null {
+  const mentionedDepartments = new Set([...parts,placeKey(region)].flatMap(part => {
+    const id = departmentIds.get(part);
+    return id ? [id] : [];
+  }));
   if (mentionedDepartments.size > 1) return null;
-  const department = [...mentionedDepartments][0] ?? departmentIds.get(placeKey(region));
+  const department = [...mentionedDepartments][0];
   const values = new Set(parts.flatMap(part => districtsByName.get(part) ?? []));
   const matches = [...values].filter(district => !department || district.departmentId === department);
   if (values.size && !matches.length) return null;
-  if (matches.length === 1 && (parts.length <= 1 || parts.every(part => departmentIds.has(part) || districtsByName.has(part)))) {
+  if (matches.length === 1 && parts.every(knownPlace)) {
     return { departmentId: matches[0].departmentId, districtId: matches[0].id };
   }
   return department ? { departmentId: department } : null;
 }
 
-export function parkMapLocation(machineLocality: string | null, customer?: ParkMapClient): MapLocation | null {
-  const machinePlace = (machineLocality ?? "").trim();
-  if (placeKey(machinePlace) && !/^(?:SIN (?:DATOS?|LOCALIDAD|UBICACION)|N A|NO INFORMAD[OA])$/.test(placeKey(machinePlace))) {
-    const location = locate(machinePlace);
-    return location ? { ...location, source: "machine" } : null;
+function addressLocation(address: string | null, region: string | null): ZoneLocation | null {
+  const parts = splitPlace(address).map(part => /^\s*\d/.test(part) ? "" : placeKey(part));
+  if (parts.at(-1) === "PARAGUAY") parts.pop();
+  const suffix: string[] = [];
+  for (let i=parts.length-1; i>=0; i--) {
+    const part = parts[i].replace(/^(?:DISTRITO|MUNICIPIO|LOCALIDAD|CIUDAD)(?: DE)?\s+/, "");
+    if (!knownPlace(part)) break;
+    suffix.unshift(part);
   }
-  if (!customer) return null;
-  const location = locate(customer.localidad, customer.region);
-  return location ? { ...location, source: "client" } : null;
+  return locate(suffix,region);
+}
+
+function customerLocation(customer: ParkMapClient): ZoneLocation | null {
+  const parts = splitPlace(customer.localidad).map(placeKey).filter(Boolean);
+  const region = placeKey(customer.region);
+  // TOTVS also stores district names in DISTRI, which SIG imports as region.
+  const official = locate(parts,customer.region)
+    ?? (!parts.some(knownPlace) && districtsByName.has(region) ? locate([region]) : null);
+  if (official?.districtId || (!official && parts.some(knownPlace))) return official;
+  const fromAddress = addressLocation(customer.direccion,customer.region);
+  return fromAddress && (!official || official.departmentId === fromAddress.departmentId)
+    ? fromAddress : official;
+}
+
+function strongClientKeys(client: ParkMapClient) {
+  const ruc = (client.ruc ?? "").trim();
+  const digits = /^\d[\d .-]*$/.test(ruc) ? ruc.replace(/\D/g,"") : "";
+  const entity = (client.cod_entidad ?? "").trim().toUpperCase();
+  return [digits.length >= 5 && /[1-9]/.test(digits) ? `ruc:${digits}` : null,
+    /^[A-Z0-9][A-Z0-9.-]{4,}$/.test(entity) && /[1-9]/.test(entity) ? `code:${entity}` : null];
+}
+
+function consensus(locations: ZoneLocation[]): ZoneLocation | null {
+  const departmentsFound = new Set(locations.map(location=>location.departmentId));
+  if (departmentsFound.size !== 1) return null;
+  const districtsFound = new Set(locations.flatMap(location=>location.districtId ? [location.districtId] : []));
+  const [departmentId] = departmentsFound;
+  if (districtsFound.size !== 1) return {departmentId};
+  return {departmentId,districtId:[...districtsFound][0]};
+}
+
+function machineLocation(machineLocality: string | null, estimate?: ZoneLocation | null): MapLocation | null {
+  const parts = splitPlace(machineLocality).map(placeKey).filter(Boolean);
+  const machine = locate(parts);
+  if (machine?.districtId) return {...machine,source:"machine"};
+  if (!machine && parts.some(knownPlace)) return null;
+  if (machine && (!estimate?.districtId || estimate.departmentId !== machine.departmentId)) {
+    return {...machine,source:"machine"};
+  }
+  return estimate ? { ...estimate, source: "client" } : null;
+}
+
+export function parkMapLocation(machineLocality: string | null, customer?: ParkMapClient): MapLocation | null {
+  return machineLocation(machineLocality,customer && customerLocation(customer));
 }
 
 export function prepareParkMap(machines: ParkMapMachine[], clients: ParkMapClient[], year: number) {
-  const clientById = new Map(clients.map(row => [row.id, row]));
+  const keysByClient = new Map(clients.map(row=>[row.id,strongClientKeys(row)]));
+  const recordsByKey = new Map<string,ParkMapClient[]>();
+  const locationByClient = new Map(clients.map(row=>[row.id,customerLocation(row)]));
+  for (const client of clients) {
+    for (const key of keysByClient.get(client.id) ?? []) {
+      if (!key) continue;
+      const records = recordsByKey.get(key) ?? [];
+      records.push(client);
+      recordsByKey.set(key,records);
+    }
+  }
+  const estimateByClient = new Map<string,ZoneLocation | null>();
+  for (const client of clients) {
+    const own = locationByClient.get(client.id) ?? null;
+    if (own?.districtId || (!own && splitPlace(client.localidad).map(placeKey).some(knownPlace))) {
+      estimateByClient.set(client.id,own);
+      continue;
+    }
+    const keys = keysByClient.get(client.id) ?? [];
+    const candidates = new Set(keys.flatMap(key=>key ? recordsByKey.get(key) ?? [] : []));
+    const [ruc] = keys;
+    const locations = [...candidates].flatMap(candidate=>{
+      const [candidateRuc] = keysByClient.get(candidate.id) ?? [];
+      const location = locationByClient.get(candidate.id);
+      return candidate.id !== client.id && location && (!ruc || !candidateRuc || ruc === candidateRuc) ? [location] : [];
+    });
+    const peer = consensus(locations);
+    estimateByClient.set(client.id,!own || own.departmentId === peer?.departmentId ? peer : own);
+  }
   const identityById = new Map(canonicalClientOptions(clients).flatMap(client =>
     client.sourceIds.map(id => [id, { id: client.id, name: client.nombre }] as const)));
   return machines.filter(machine => machine.activo).map(machine => {
-    const sourceClient = machine.cliente_id ? clientById.get(machine.cliente_id) : undefined;
     const client = machine.cliente_id ? identityById.get(machine.cliente_id) : undefined;
     const age = machine.anio !== null && machine.anio > 0 && machine.anio <= year ? year - machine.anio : null;
     return {
-      id: machine.id, client, sourceClientId: sourceClient?.id,
+      id: machine.id, client,
       brand: machine.marca_nombre?.trim() || (machine.marca === "OTROS" ? "Sin marca" : machine.marca),
       type: machineSubgroupLabel(machine.subgrupo, machine.subgrupo_personalizado),
       model: machine.modelo_tipo, serial: machine.serie, age,
-      location: parkMapLocation(machine.localidad, sourceClient),
+      location: machineLocation(machine.localidad, machine.cliente_id ? estimateByClient.get(machine.cliente_id) : undefined),
     };
   });
 }

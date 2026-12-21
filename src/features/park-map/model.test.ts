@@ -5,7 +5,7 @@ import {
 } from "./model";
 
 const client = (id: string, localidad: string | null, region: string | null = null): ParkMapClient =>
-  ({ id, nombre: "Cliente " + id, localidad, region, cod_entidad: null, ruc: null });
+  ({ id, nombre: "Cliente " + id, localidad, region, direccion: null, cod_entidad: null, ruc: null });
 const machine = (id: string, fields: Partial<ParkMapMachine> = {}): ParkMapMachine => ({
   id, activo: true, cliente_id: "a", anio: 2015, marca: "CLAAS", marca_nombre: null, subgrupo: "COSECHADORAS",
   subgrupo_personalizado: null, modelo_tipo: "LEXION", serie: id, localidad: "Santa Rita", ...fields,
@@ -45,5 +45,30 @@ describe("mapa del parque", () => {
     expect(departments.get("10")).toHaveLength(1);
     expect(departments.get("14")?.[0].location?.source).toBe("client");
     expect(groupParkMap(filterParkMap(rows, ALL, ALL, "unknown"), null).get(UNKNOWN_ZONE)).toHaveLength(1);
+  });
+
+  it("usa una zona explícita en la dirección sin interpretar nombres de calles", () => {
+    const owner = { ...client("a",null), direccion:"Ruta PY06 km 202, Santa Rita, Alto Paraná, Paraguay" };
+    const estimate = {departmentId:"10",districtId:"1013",source:"client"};
+    expect(parkMapLocation(null,owner)).toEqual(estimate);
+    expect(parkMapLocation(null,client("a",null,"SANTA RITA"))).toEqual(estimate);
+    expect(parkMapLocation("Campo experimental 4",owner)).toEqual(estimate);
+    expect(parkMapLocation("Santa Rosa",owner)).toBeNull();
+    expect(parkMapLocation(null,{ ...owner,direccion:"Av. Santa Rita 1120" })).toBeNull();
+    expect(parkMapLocation(null,{ ...owner,localidad:"Campo 9",region:"Alto Paraná" })).toBeNull();
+  });
+
+  it("completa desde el mismo RUC y conserva solo el departamento ante distritos distintos", () => {
+    const owner = { ...client("a",null),ruc:"123456-7" };
+    const east = { ...client("b","Santa Rita"),ruc:"1234567" };
+    const east2 = { ...client("c","Minga Guazú"),ruc:"123456-7" };
+    const west = { ...client("d","Loma Plata"),ruc:"123456-7" };
+    const unnamedZone = machine("1",{localidad:null});
+    expect(prepareParkMap([unnamedZone],[owner,east],2026)[0].location)
+      .toEqual({ departmentId:"10",districtId:"1013",source:"client" });
+    expect(prepareParkMap([unnamedZone],[owner,east,east2],2026)[0].location)
+      .toEqual({ departmentId:"10",source:"client" });
+    expect(prepareParkMap([unnamedZone],[owner,east,west],2026)[0].location).toBeNull();
+    expect(prepareParkMap([unnamedZone],[owner,{...east,ruc:"987654-3",nombre:owner.nombre}],2026)[0].location).toBeNull();
   });
 });
