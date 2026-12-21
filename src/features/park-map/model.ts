@@ -77,7 +77,8 @@ export function prepareParkMap(machines: ParkMapMachine[], clients: ParkMapClien
     const client = machine.cliente_id ? identityById.get(machine.cliente_id) : undefined;
     const age = machine.anio !== null && machine.anio > 0 && machine.anio <= year ? year - machine.anio : null;
     return {
-      id: machine.id, client, brand: machine.marca_nombre?.trim() || (machine.marca === "OTROS" ? "Sin marca" : machine.marca),
+      id: machine.id, client, sourceClientId: sourceClient?.id,
+      brand: machine.marca_nombre?.trim() || (machine.marca === "OTROS" ? "Sin marca" : machine.marca),
       type: machineSubgroupLabel(machine.subgrupo, machine.subgrupo_personalizado),
       model: machine.modelo_tipo, serial: machine.serie, age,
       location: parkMapLocation(machine.localidad, sourceClient),

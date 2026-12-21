@@ -318,8 +318,11 @@ export function ClientePanel({ clienteId, open, onOpenChange, onChanged, onCrear
         correo_principal: cForm.correo_principal ?? null,
         telefono: cForm.telefono ?? null,
       })
-      .eq("id", cliente.id);
+      .eq("id", cliente.id)
+      .select("id")
+      .single();
     if (error) return toast.error(error.message);
+    void queryClient.invalidateQueries({ queryKey: ["park-map"] });
     toast.success("Cliente actualizado");
     setEditCliente(false);
     await cargar(cliente.id);
@@ -425,6 +428,7 @@ export function ClientePanel({ clienteId, open, onOpenChange, onChanged, onCrear
     }
     await queryClient.invalidateQueries({ queryKey: ["parque-modelos-catalogo"] });
     await queryClient.invalidateQueries({ queryKey: ["machine-catalog-review"] });
+    void queryClient.invalidateQueries({ queryKey: ["park-map"] });
     toast.success("Máquina guardada");
     setEditMaquina(null);
     setNewMaquina(false);
@@ -591,7 +595,8 @@ export function ClientePanel({ clienteId, open, onOpenChange, onChanged, onCrear
               <Building2 className="h-4 w-4 text-primary" /> Datos generales
             </div>
             {!editCliente && canManagePark ? (
-              <Button variant="ghost" size="sm" onClick={() => { setCForm(cliente ?? {}); setEditCliente(true); }}>
+              <Button variant="ghost" size="sm" aria-label="Editar datos del cliente" disabled={!cliente}
+                onClick={() => { setCForm(cliente ?? {}); setEditCliente(true); }}>
                 <Pencil className="h-3.5 w-3.5" />
               </Button>
             ) : editCliente ? (
@@ -615,8 +620,8 @@ export function ClientePanel({ clienteId, open, onOpenChange, onChanged, onCrear
             <div className="grid grid-cols-2 gap-2">
               <div><Label className="text-[11px]">Nombre</Label><Input value={cForm.nombre ?? ""} onChange={(e) => setCForm({ ...cForm, nombre: e.target.value })} /></div>
               <div><Label className="text-[11px]">RUC</Label><Input value={cForm.ruc ?? ""} onChange={(e) => setCForm({ ...cForm, ruc: e.target.value })} /></div>
-              <div><Label className="text-[11px]">Región</Label><Input value={cForm.region ?? ""} onChange={(e) => setCForm({ ...cForm, region: e.target.value })} /></div>
-              <div><Label className="text-[11px]">Localidad</Label><Input value={cForm.localidad ?? ""} onChange={(e) => setCForm({ ...cForm, localidad: e.target.value })} /></div>
+              <div><Label htmlFor="cliente-region" className="text-[11px]">Región</Label><Input id="cliente-region" placeholder="Ej. Alto Paraná" value={cForm.region ?? ""} onChange={(e) => setCForm({ ...cForm, region: e.target.value })} /></div>
+              <div><Label htmlFor="cliente-localidad" className="text-[11px]">Localidad</Label><Input id="cliente-localidad" placeholder="Ej. Santa Rita" value={cForm.localidad ?? ""} onChange={(e) => setCForm({ ...cForm, localidad: e.target.value })} /></div>
               <div className="col-span-2"><Label className="text-[11px]">Dirección</Label><Input value={cForm.direccion ?? ""} onChange={(e) => setCForm({ ...cForm, direccion: e.target.value })} /></div>
               <div><Label className="text-[11px]">Correo principal</Label><Input value={cForm.correo_principal ?? ""} onChange={(e) => setCForm({ ...cForm, correo_principal: e.target.value })} /></div>
               <div><Label className="text-[11px]">Teléfono</Label><Input value={cForm.telefono ?? ""} onChange={(e) => setCForm({ ...cForm, telefono: e.target.value })} /></div>
