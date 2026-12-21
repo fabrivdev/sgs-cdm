@@ -2865,7 +2865,7 @@
       "id": "parque.stock",
       "title": "Stock de máquinas",
       "module": "parque",
-      "description": "Teléfono: modelo/chasis/contexto agrupados y saldo separado; alerta de chasis repetido visible. Una línea rígida sólo corresponde a tablet/escritorio. Existencia física de una línea, cantidades fraccionarias centradas y aviso de chasis repetido. La foto de Stock puede completar placeholders desde Maquinarias por CODPRO único sin incorporar el universo histórico. Secundarios por Modelo y Excel completo; disponibilidad comercial y relación de pedidos/importaciones separadas.",
+      "description": "Teléfono: modelo/chasis/contexto agrupados y saldo separado; alerta de chasis repetido visible. Una línea rígida sólo corresponde a tablet/escritorio. Existencia física de una línea, cantidades fraccionarias centradas y aviso de chasis repetido. La foto de Stock puede completar placeholders desde Maquinarias por CODPRO único sin incorporar el universo histórico. Secundarios por Modelo y Excel completo; disponibilidad comercial y relación de pedidos/importaciones separadas. Al reemplazar la foto física, el importador restaura las reservas de pedidos vigentes y conserva las unidades de pedidos facturados o cerrados únicamente como trazabilidad por chasis. Tampoco reserva automáticamente una importación recibida para un pedido finalizado. El control de reservas explícitas sigue vigente.",
       "sources": [
         "src/pages/ParqueClientes.tsx",
         "src/components/parque/StockMaquinasTab.tsx",
@@ -2873,6 +2873,8 @@
         "src/lib/imports/machineStock.ts",
         "src/components/lists/CompactListTable.tsx",
         "src/components/parque/ParqueListTables.test.tsx",
+        "supabase/migrations/20261221110000_fix_stock_refresh_closed_orders.sql",
+        "scripts/verify-stock-refresh-closed-orders.mjs",
         "docs/knowledge/25-Revision-movil-transversal.md"
       ],
       "flows": [
