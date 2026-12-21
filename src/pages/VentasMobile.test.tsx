@@ -22,6 +22,7 @@ const responses: Record<string, unknown> = {
   ventas_servicios_indicadores_v1: { totales: { ...components, ordenes: 1, documentos: 2 }, por_tipo: [], por_marca_tipo: [], por_maquina: [] },
   ventas_servicios_lineas_v2: [],
   ventas_repuestos_estado_historico_v1: { cargado: true, notas_credito_verificadas: true },
+  ventas_repuestos_ultima_actualizacion_v1: "2026-12-21T14:36:00+00:00",
   ventas_repuestos_panorama_v2: { resumen: partsMetrics, periodos: [{ ...partsMetrics, periodo: "2026-08-01", desde: "2026-08-01", hasta: "2026-08-31", anterior: 0, anterior_lineas: 0, anio_anterior: 0, anio_anterior_lineas: 0 }], por_sucursal: [], por_marca: [], comparacion: { facturado: 0, lineas: 0 }, comparacion_ly: { facturado: 0, lineas: 0 } },
 };
 beforeEach(() => {
@@ -39,6 +40,25 @@ function setup(area: VentasArea) {
 }
 const nav = () => within(screen.getByRole("navigation", { name: "Vistas de ventas" }));
 describe("selected mobile Sales composition", () => {
+  it.each([true, false])("shows the TOTVS import time in the shared Repuestos header (mobile: %s)", async mobile => {
+    viewport.mobile = mobile;
+    setup("repuestos");
+    const timestamp = await screen.findByText(/21\/12\/26.*11:36/);
+    expect(timestamp).toHaveAttribute("datetime", "2026-12-21T14:36:00.000Z");
+    expect(timestamp.closest("header")).toHaveTextContent("Última actualización de TOTVS");
+  });
+
+  it("keeps Repuestos data available when the update timestamp cannot load", async () => {
+    rpc.mockImplementationOnce((name: string) => {
+      expect(name).toBe("ventas_repuestos_ultima_actualizacion_v1");
+      const response = Promise.resolve({ data: null, error: { code: "PGRST202" } });
+      return Object.assign(response, { abortSignal: () => response });
+    });
+    setup("repuestos");
+    expect(await screen.findByText(/Última actualización de TOTVS.*No disponible/)).toBeInTheDocument();
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+  });
+
   it.each(["maquinas", "servicios", "repuestos"] as const)("%s opens directly on periods, with three visible indicators and no disclosure", async area => {
     setup(area);
     await screen.findByRole("button", { name: /ago.*2026/ });

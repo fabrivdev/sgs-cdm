@@ -2960,9 +2960,11 @@
       "id": "repuestos.ventas",
       "title": "Ventas de Repuestos",
       "module": "ventas",
-      "description": "Teléfono: composición continua con rango, tres indicadores y Períodos/Resumen/Detalle visibles; paginación/orden del servidor intactos. Resumen por período, vendedores/clientes/repuestos y detalle por línea con NC y fuentes históricas completas.",
+      "description": "Teléfono: composición continua con rango, tres indicadores y Períodos/Resumen/Detalle visibles; paginación y orden del servidor. Resumen por período, vendedores/clientes/repuestos y detalle por línea con NC y fuentes históricas completas. El encabezado informa la última carga de facturación TOTVS con ventas directas de repuestos, en hora de Paraguay e independiente de los filtros.",
       "sources": [
         "src/components/ventas/RepuestosVentas.tsx",
+        "src/pages/Ventas.tsx",
+        "supabase/migrations/20261221130000_parts_sales_last_update.sql",
         "docs/knowledge/25-Revision-movil-transversal.md"
       ],
       "flows": [

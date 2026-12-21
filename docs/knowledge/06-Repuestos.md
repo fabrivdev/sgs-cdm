@@ -52,6 +52,8 @@ QA local con datos sintéticos: siete anchos 320/390/639/640/768/1280/1448 y rev
 
 ## Ventas e histórico
 
+Ventas muestra en su encabezado la última carga de facturación TOTVS con líneas de venta directa de repuestos, en hora de Paraguay. La fecha es la registrada por SIG para la importación, independiente de los filtros. La RPC `ventas_repuestos_ultima_actualizacion_v1` exige `repuestos.ventas` y entrega solo la fecha. Si la fuente de la fecha falla, la vista sigue disponible con «No disponible» para ese dato. Requiere aplicar `20261221130000_parts_sales_last_update.sql`.
+
 Hasta 30/06/2026, la fuente financiera completa es `v_ventas_repuestos_historico_completo`, respaldada por histórico detallado, no el importador agregado ni la suma adicional de GRID. Desde 01/07/2026 se usa la fuente del sistema actual clasificada como repuestos.
 
 Conservar líneas financieras sin vinculación inequívoca a producto; no convertir automáticamente esas líneas en demanda confirmada para sugerencias. La cobertura histórica y actual puede diferir en repuestos vinculados a OS: explicitarla al comparar.

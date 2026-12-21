@@ -12940,6 +12940,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      ventas_repuestos_ultima_actualizacion_v1: {
+        Args: Record<PropertyKey, never>
+        Returns: string | null
+      }
       ventas_repuestos_listado_filtros_v1: {
         Args: {
           p_buscar?: string

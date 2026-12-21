@@ -7,6 +7,7 @@ import { useSalesMobile, useSalesExplorerView } from "@/components/ventas/salesM
 import { SalesSectionExportsProvider, SalesSectionExportMenu } from "@/components/ventas/SalesSectionExports";
 /* eslint-disable @typescript-eslint/no-explicit-any -- La RPC queda tipada al regenerar los tipos después de aplicar su migración. */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { salesHeader, TableScroll } from "@/components/ventas/TableScroll";
 import { AlertTriangle, ChevronDown, FileText, Receipt, Users } from "lucide-react";
 import { differenceInCalendarDays, endOfDay, endOfISOWeek, endOfMonth, endOfYear, format, startOfMonth, startOfWeek, startOfYear, subMonths, subWeeks } from "date-fns";
@@ -30,6 +31,34 @@ import { serviceSalesError } from "@/lib/serviceSalesError";
 import { money as formatMoney } from "@/components/dashboard/utils";
 import { serviceFiltersKey, type ServiceSalesFilters } from "@/components/ventas/serviceSalesFilters";
 import { partsSellerName } from "@/lib/partsSellerName";
+
+const partsUpdateFormatter = new Intl.DateTimeFormat("es-PY", {
+  timeZone: "America/Asuncion",
+  dateStyle: "short",
+  timeStyle: "short",
+  hourCycle: "h23",
+});
+
+function PartsLastUpdate() {
+  const { data, isPending, isError } = useQuery({
+    queryKey: ["ventas-repuestos-ultima-actualizacion"],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase.rpc("ventas_repuestos_ultima_actualizacion_v1").abortSignal(signal);
+      if (error) throw error;
+      return data;
+    },
+    staleTime: 60_000,
+    retry: false,
+  });
+  const date = data ? new Date(data) : null;
+
+  return <span aria-live="polite">
+    Última actualización de TOTVS · {isError ? "No disponible" : isPending ? "Consultando…" :
+      date && Number.isFinite(date.getTime())
+        ? <time dateTime={date.toISOString()} className="whitespace-nowrap tabular-nums">{partsUpdateFormatter.format(date)}</time>
+        : "Sin carga registrada"}
+  </span>;
+}
 import { machineSalesSellerName } from "@/lib/machineSalesSellerName";
 
 export type VentasArea = "servicios" | "repuestos" | "maquinas";
@@ -450,7 +479,7 @@ function VentasContent({ area }: { area: VentasArea }) {
     : { marcas: [...new Set(machineOptions.map(option => option.marca))].sort(), tipos: [...new Set(machineOptions.map(option => option.tipo_maquina))].sort(), vendedores: [] };
   return (
     <SalesSectionExportsProvider><PageShell className="sales-workspace">
-      <PageHeader className="sales-page-header" title={copy.title} />
+      <PageHeader className="sales-page-header" title={copy.title} meta={area === "repuestos" && <PartsLastUpdate />} />
       <FiltersBar className="sales-toolbar" secondaryActions={<SalesSectionExportMenu />} search={{ value: buscar, onChange: setBuscar, placeholder: copy.search }} activeCount={activeFilters} onClear={() => { setBuscar(""); setSucursal("TODAS"); setTipoTiempo("TODOS"); setMarca(""); setTipoMaquina(""); setMachineSeller(""); setPartsBrand(""); setPartsSeller(""); setServiceFilters({}); }} expanded={<>
         {area === "servicios" && <>
           <FilterSelect label="Tipo de tiempo" value={tipoTiempo} onChange={setTipoTiempo} placeholder="Todos" width="w-full" options={[{ value: "TODOS", label: "Todos" }, { value: "Cliente", label: "Cliente" }, { value: "Garantia", label: "Garantía" }, { value: "Interno", label: "Interno" }, { value: "Agrega al costo", label: "Agrega al costo" }, { value: "No informado", label: "No informado" }]} />
