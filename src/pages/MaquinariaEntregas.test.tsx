@@ -93,3 +93,45 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_ver_aprobacion_maquina", { p_unidad: "u1" });
   expect(mocks.rpc).not.toHaveBeenCalledWith("maquinaria_ver_aprobacion_maquina", { p_unidad: "u2" });
 });
+
+it("regulariza solo los controles con fecha y los muestra en el historial de la máquina entregada", async () => {
+  mocks.width = 390;
+  const unit = {
+    id: "u1", operacion_id: "np-id", np: "NP001", cliente: "Cliente A", modelo: "LEXION 7600", chasis: "C850",
+    numero: 1, stock: "entregada", facturada: true, entregada_en: "2026-06-15", puede_registrar: false,
+    registro: { fecha: "2026-06-15", version: 1 }, en_circuito: false,
+  };
+  const detail = {
+    ...unit, version: null, disponible: false, historial: [],
+    controles: { comercial: "listo", documentos: "pendiente", servicios: "pendiente", gerencia: "pendiente" },
+    acciones: { comercial: false, documentos: false, servicios: false, gerencia: false },
+    personas: { admin: true, comercial: { nombre: "Administración" }, documentos: { nombre: "Administración" },
+      servicios: { nombre: "Juliana Beck" }, gerencia: { nombre: "Diego Barreiro" } },
+    regularizar_hasta: "2026-06-15",
+  };
+  mocks.rpc.mockClear().mockImplementation(async (name) => {
+    if (name === "maquinaria_bandeja_entrega_unidades" || name === "maquinaria_marcas_bandeja_entregas") return { data: [] };
+    if (name === "maquinaria_ver_entrega_fisica") return { data: unit };
+    if (name === "maquinaria_ver_aprobacion_maquina") return { data: detail };
+    if (name === "maquinaria_regularizar_entrega_anterior") return { data: {
+      ...detail, controles: { ...detail.controles, documentos: "listo" },
+      regularizaciones: { documentos: "2026-06-10" },
+      historial: [{ id: 1, accion: "regularizacion", etapa: "documentos", actor: "Administrador",
+        fecha: "2026-06-16T12:00:00Z", fecha_control: "2026-06-10", motivo: "Acta revisada", menciones: [] }],
+    } };
+    throw new Error(name);
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={["/entregas?unidad=u1"]}>
+    <MaquinariaEntregas />
+  </MemoryRouter></QueryClientProvider>);
+  const panel = await screen.findByRole("dialog");
+  fireEvent.click(await within(panel).findByText("Regularizar entrega anterior"));
+  fireEvent.change(within(panel).getByLabelText("Documentación"), { target: { value: "2026-06-10" } });
+  fireEvent.change(within(panel).getByLabelText("Respaldo de los controles"), { target: { value: "Acta revisada" } });
+  fireEvent.click(within(panel).getByRole("button", { name: "Guardar regularización" }));
+  expect(await within(panel).findByText("Confirmado fuera de SIG · Documentación · Administrador")).toBeTruthy();
+  expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_regularizar_entrega_anterior", {
+    p_unidad: "u1", p_fechas: { documentos: "2026-06-10" }, p_motivo: "Acta revisada",
+  });
+});

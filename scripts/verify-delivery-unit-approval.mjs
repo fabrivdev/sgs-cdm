@@ -252,6 +252,34 @@ try {
   assert.deepEqual(await origins(),[{unidad_id:ready,origen_id:id(92),np:"NP0099"}]);
   await as(outsider);
   assert.deepEqual(await origins(),[]);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261221120000_regularize_previous_machine_deliveries.sql",import.meta.url),"utf8"));
+  const regularize = async (unit,dates) => (await rows(
+    "SELECT public.maquinaria_regularizar_entrega_anterior($1,$2,$3) AS status",
+    [unit,JSON.stringify(dates),"Acta revisada"],
+  ))[0].status;
+  await assert.rejects(regularize(historical,{ documentos:"2026-06-10" }),/Solo administradores/);
+  await as(admin);
+  await assert.rejects(regularize(historical,{ documentos:"2026-06-10" }),/Registrá primero/);
+  await rows("SELECT public.maquinaria_guardar_entrega_fisica($1,DATE '2026-06-15',NULL,'Entrega histórica',NULL)",[historical]);
+  assert.equal((await stage(historical)).regularizar_hasta,"2026-06-15");
+  await assert.rejects(regularize(historical,{ documentos:"2026-06-10",servicios:"2026-06-16" }),/igual o anterior/);
+  assert.deepEqual((await stage(historical)).regularizaciones,{});
+  const partial = await regularize(historical,{ documentos:"2026-06-10",servicios:"2026-06-11" });
+  assert.deepEqual(partial.controles,{ comercial:"pendiente",documentos:"listo",servicios:"listo",gerencia:"pendiente" });
+  assert.equal(partial.historial[0].accion,"regularizacion");
+  assert.equal(partial.historial.find(entry=>entry.etapa==="documentos").fecha_control,"2026-06-10");
+  assert.equal(partial.historial[0].actor,"Administrador");
+  assert.deepEqual((await inbox("entregadas")).find(row=>row.id===historical).controles,partial.controles);
+  assert.deepEqual((await stage(ambiguousSibling)).regularizaciones,undefined);
+  await assert.rejects(regularize(historical,{ documentos:"2026-06-11" }),/ya está completo/);
+  const complete = await regularize(historical,{ comercial:"2026-06-12",gerencia:"2026-06-15" });
+  assert.ok(Object.values(complete.controles).every(control=>control==="listo"));
+  assert.equal((await rows("SELECT count(*)::int AS total FROM public.maquinaria_entrega_aprobacion_unidad WHERE unidad_id=$1",[historical]))[0].total,0);
+  assert.equal((await rows("SELECT count(*)::int AS total FROM public.maquinaria_envios_entrega WHERE unidad_id=$1",[historical]))[0].total,0);
+  await as(logistics);
+  assert.equal((await stage(historical)).regularizar_hasta,null);
+  assert.equal((await stage(historical)).controles.gerencia,"listo");
+  assert.equal((await notices()).some(notice=>notice.hitos.unidad===historical),false);
   console.log("Verificados los permisos y avisos de Logística por documentación y fecha del pedido de origen.");
 } catch (error) {
   console.error(error.message, error.code ?? '', error.where ?? '', error.position ?? '');

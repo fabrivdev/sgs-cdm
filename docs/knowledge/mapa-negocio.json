@@ -2912,7 +2912,8 @@
         "supabase/migrations/20261218130000_machine_delivery_pending_indicators.sql",
         "supabase/migrations/20261218150000_machine_delivery_tasks_by_unit.sql",
         "supabase/migrations/20261218160000_machine_delivery_trade_in_alerts.sql",
-        "supabase/migrations/20261218170000_machine_delivery_origin_indicators.sql"
+        "supabase/migrations/20261218170000_machine_delivery_origin_indicators.sql",
+        "supabase/migrations/20261221120000_regularize_previous_machine_deliveries.sql"
       ]
     },
     {

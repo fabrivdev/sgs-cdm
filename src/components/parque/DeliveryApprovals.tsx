@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
+import { deliveryTaskDate } from "@/lib/machineDeliveryTasks";
 import { useConfirmDeliveryDispatch } from "@/lib/machineDeliveryDispatch";
 import { cn } from "@/lib/utils";
 
@@ -19,9 +20,10 @@ export const deliverySteps = [
   { id: "gerencia", label: "Autorización", action: "Autorizar entrega", icon: ClipboardCheck },
 ] as const;
 type Step = typeof deliverySteps[number]["id"];
-type Action = Step | "devolver" | "responsable" | "comentario" | "enviada";
+type Action = Step | "devolver" | "responsable" | "comentario" | "enviada" | "regularizacion";
 export type DeliveryChecks = Record<Step, "listo" | "pendiente" | "bloqueado">;
-type ActionData = Record<string, string | string[]>;
+type ControlDates = Partial<Record<Step,string>>;
+type ActionData = Record<string, string | string[] | ControlDates>;
 export type DeliveryOrder = {
   id: string; np: string; cliente: string | null; modelos: string; unidades: number;
   fecha: string | null; etapa: Step | "autorizada"; bloqueada: boolean; accion_mia: boolean; responsable: string | null;
@@ -30,22 +32,25 @@ type Owner = { nombre: string | null; mio: boolean };
 type DeliveryDetail = DeliveryOrder & {
   version: number | null; disponible: boolean;
   controles: DeliveryChecks; acciones: Record<Step, boolean>; enviado_en: string | null; puede_enviar: boolean;
+  regularizar_hasta?: string | null;
+  regularizaciones?: ControlDates;
   personas: Record<Step,Owner> & { admin: boolean };
   control: {
     bloqueada: boolean;
     maquinas: { id: string; chasis: string | null; os: { numero: string; estado: string }[] }[];
     pendientes: { id: string; pendiente: string; tipo: string; estado: string }[];
   };
-  historial: { id: number; actor: string; accion: Action; etapa: Step | "autorizada" | "logistica"; motivo: string | null; fecha: string; menciones: string[] }[];
+  historial: { id: number; actor: string; accion: Action; etapa: Step | "autorizada" | "logistica"; motivo: string | null; fecha: string; fecha_control?: string | null; menciones: string[] }[];
 };
 const rpc = supabase.rpc.bind(supabase) as unknown as
-  (name: "maquinaria_ver_aprobacion_maquina" | "maquinaria_guardar_aprobacion_maquina", args: Record<string, unknown>) =>
+  (name: "maquinaria_ver_aprobacion_maquina" | "maquinaria_guardar_aprobacion_maquina" | "maquinaria_regularizar_entrega_anterior", args: Record<string, unknown>) =>
     PromiseLike<{ data: DeliveryDetail | null; error: Error | null }>;
 const listPeople = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_personas_aprobacion_maquina" | "maquinaria_menciones_aprobacion_maquina", args: { p_unidad: string }) => PromiseLike<{ data: { id: string; nombre: string }[] | null; error: Error | null }>;
 const actionNames: Record<Action, string> = {
   enviada: "Envío registrado", comentario: "Observación", comercial: "Fecha registrada", documentos: "Documentación aprobada", servicios: "Máquina lista",
   gerencia: "Entrega autorizada", devolver: "Etapa devuelta", responsable: "Responsable modificado",
+  regularizacion: "Confirmado fuera de SIG",
 };
 const pendingTypes: Record<string, string> = {
   REPUESTOS: "Repuestos", SERVICIOS: "Servicios", ADMINISTRACION: "Administración", LOGISTICA: "Logística", OTROS: "Otros",
@@ -158,6 +163,37 @@ function AdminControl({ order, busy, save }: {
   </section>;
 }
 
+function RegularizePreviousDelivery({ checks, deliveredOn, busy, save }: {
+  checks: DeliveryChecks; deliveredOn: string; busy: boolean; save: (action: Action,data: ActionData) => void;
+}) {
+  const [dates,setDates] = useState<ControlDates>({});
+  const [reason,setReason] = useState("");
+  const missing = deliverySteps.filter(step=>checks[step.id]!=="listo");
+  if (!missing.length) return null;
+  const selectedDates = Object.fromEntries(missing.flatMap(({id})=>dates[id] ? [[id,dates[id]]] : []));
+  return <details className="rounded-lg border bg-card p-3">
+    <summary className="cursor-pointer text-sm font-medium">Regularizar entrega anterior</summary>
+    <form className="mt-3 space-y-3" onSubmit={event=>{
+      event.preventDefault();
+      save("regularizacion",{fechas:selectedDates,motivo:reason});
+    }}>
+      <p className="text-xs text-muted-foreground">Indicá la fecha en que se completó cada control fuera de SIG.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {missing.map(({id,label})=><label key={id} className="space-y-1 text-xs font-medium">
+          <span>{id==="comercial" ? "Confirmación de la fecha de entrega" : label}</span>
+          <Input type="date" className="min-w-0" max={deliveredOn} value={dates[id] ?? ""}
+            onChange={event=>setDates(previous=>({...previous,[id]:event.target.value}))} />
+        </label>)}
+      </div>
+      <label className="block space-y-1 text-xs font-medium">
+        <span>Respaldo de los controles</span>
+        <Textarea rows={2} maxLength={2000} required value={reason} onChange={event=>setReason(event.target.value)} />
+      </label>
+      <Button size="sm" disabled={busy || !reason.trim() || !Object.keys(selectedDates).length}>Guardar regularización</Button>
+    </form>
+  </details>;
+}
+
 function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
   order: DeliveryDetail; busy: boolean; save: (action: Action,data: ActionData) => void; editingSettings: boolean; readOnly: boolean;
 }) {
@@ -185,7 +221,9 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
             </Badge>
           </div>
           <div className="min-w-0 break-words text-[13px] font-semibold">{label}</div>
-          <div className="break-words text-xs text-muted-foreground">{order.personas[id].nombre || "Sin responsable"}</div>
+          <div className="break-words text-xs text-muted-foreground">
+            {order.regularizaciones?.[id] ? `Fuera de SIG · ${deliveryTaskDate(order.regularizaciones[id])}` : order.personas[id].nombre || "Sin responsable"}
+          </div>
         </>;
         const style = "grid min-w-0 content-start gap-1 rounded-lg border bg-card p-2.5 text-left sm:p-3";
         return actionable
@@ -229,6 +267,8 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
         </Button>
       </div>
     </form>}
+    {readOnly && order.personas.admin && order.regularizar_hasta &&
+      <RegularizePreviousDelivery checks={order.controles} deliveredOn={order.regularizar_hasta} busy={busy} save={save} />}
     <section className="space-y-2 rounded-lg border bg-card p-3">
       <h3 className="text-sm font-semibold">Historial</h3>
       <details className="text-xs">
@@ -252,7 +292,8 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
       </details>
       {order.historial.length > 0 && <ul className="mt-2 divide-y text-xs">{order.historial.map(h => <li key={h.id} className="py-2">
         <p className="break-words">{actionNames[h.accion]} · {deliveryStageLabel(h.etapa)} · {h.actor}</p>
-        <p className="text-muted-foreground">{new Date(h.fecha).toLocaleString("es-PY", { timeZone: "America/Asuncion" })}</p>
+        {h.fecha_control && <p>Fecha del control · {deliveryTaskDate(h.fecha_control)}</p>}
+        <p className="text-muted-foreground">{h.fecha_control && "Registrado en SIG · "}{new Date(h.fecha).toLocaleString("es-PY", { timeZone: "America/Asuncion" })}</p>
         {h.motivo && <p className="whitespace-pre-wrap break-words">{h.motivo}</p>}
         {!!h.menciones.length && <p className="break-words text-primary">{h.menciones.map(name => `@${name}`).join(" · ")}</p>}
       </li>)}</ul>}
@@ -276,9 +317,9 @@ export function DeliveryApprovals({ unitId, editingSettings = false, readOnly = 
   });
   const mutation = useMutation({
     mutationFn: async ({action,data,version}: {action: Action; data: ActionData; version: number | null}) => {
-      const {data: updated,error} = await rpc("maquinaria_guardar_aprobacion_maquina", {
-        p_unidad: unitId,p_accion: action,p_version: version,p_datos: data,
-      });
+      const {data: updated,error} = action === "regularizacion"
+        ? await rpc("maquinaria_regularizar_entrega_anterior",{p_unidad:unitId,p_fechas:data.fechas,p_motivo:data.motivo})
+        : await rpc("maquinaria_guardar_aprobacion_maquina",{p_unidad:unitId,p_accion:action,p_version:version,p_datos:data});
       if (error || !updated) throw error ?? new Error("No se pudo guardar la entrega");
       return updated;
     },
@@ -286,7 +327,8 @@ export function DeliveryApprovals({ unitId, editingSettings = false, readOnly = 
       client.setQueryData(key,updated);
       void client.invalidateQueries({queryKey:["machine-delivery-physical-unit"]});
       void client.invalidateQueries({queryKey:["machine-delivery-units-inbox"]});
-      toast.success(input.action === "comentario" ? "Observación guardada" : input.action === "gerencia" ? "Entrega autorizada · Logística avisada" : "Control actualizado");
+      toast.success(input.action === "comentario" ? "Observación guardada" : input.action === "gerencia" ? "Entrega autorizada · Logística avisada"
+        : input.action === "regularizacion" ? "Entrega regularizada" : "Control actualizado");
       if (editingSettings) onSettingsSaved?.();
     },
     onError: error => {
