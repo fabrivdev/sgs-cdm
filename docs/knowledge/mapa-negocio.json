@@ -2916,7 +2916,8 @@
         "supabase/migrations/20261218160000_machine_delivery_trade_in_alerts.sql",
         "supabase/migrations/20261218170000_machine_delivery_origin_indicators.sql",
         "supabase/migrations/20261221120000_regularize_previous_machine_deliveries.sql",
-        "supabase/migrations/20261222170000_fix_machine_delivery_partial_billing.sql"
+        "supabase/migrations/20261222170000_fix_machine_delivery_partial_billing.sql",
+        "supabase/migrations/20261222180000_assign_delivery_documentation_to_blanca.sql"
       ]
     },
     {

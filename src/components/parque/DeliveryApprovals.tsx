@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AtSign, CalendarDays, Check, ClipboardCheck, FileCheck2, Truck, Wrench, X } from "lucide-react";
+import { AtSign, CalendarDays, Check, ClipboardCheck, FileCheck2, History, MessageSquarePlus, Truck, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -171,8 +172,11 @@ function RegularizePreviousDelivery({ checks, deliveredOn, busy, save }: {
   const missing = deliverySteps.filter(step=>checks[step.id]!=="listo");
   if (!missing.length) return null;
   const selectedDates = Object.fromEntries(missing.flatMap(({id})=>dates[id] ? [[id,dates[id]]] : []));
-  return <details className="rounded-lg border bg-card p-3">
-    <summary className="cursor-pointer text-sm font-medium">Regularizar entrega anterior</summary>
+  return <Collapsible className="rounded-lg border bg-card p-3">
+    <CollapsibleTrigger asChild>
+      <Button type="button" size="sm" variant="outline"><ClipboardCheck aria-hidden="true" />Regularizar entrega anterior</Button>
+    </CollapsibleTrigger>
+    <CollapsibleContent>
     <form className="mt-3 space-y-3" onSubmit={event=>{
       event.preventDefault();
       save("regularizacion",{fechas:selectedDates,motivo:reason});
@@ -191,7 +195,8 @@ function RegularizePreviousDelivery({ checks, deliveredOn, busy, save }: {
       </label>
       <Button size="sm" disabled={busy || !reason.trim() || !Object.keys(selectedDates).length}>Guardar regularización</Button>
     </form>
-  </details>;
+    </CollapsibleContent>
+  </Collapsible>;
 }
 
 function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
@@ -204,35 +209,42 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
   const [reason,setReason] = useState("");
   const [mentions, setMentions] = useState<string[]>([]);
   const [comment, setComment] = useState("");
-  const [commentStep, setCommentStep] = useState<DeliveryDetail["historial"][number]["etapa"]>("comercial");
+  const [commentStep, setCommentStep] = useState<Step | "logistica">("comercial");
   const [commentMentions, setCommentMentions] = useState<string[]>([]);
   const substitute = Boolean(active && order.personas.admin && !order.personas[active.id].mio);
+  const completed = deliverySteps.filter(step => order.controles[step.id] === "listo").length;
   if (editingSettings && order.personas.admin) return <AdminControl order={order} busy={busy} save={save} />;
-  return <div className="space-y-3">
-    <section className="grid grid-cols-2 gap-2" aria-label="Controles de entrega">
+  return <div className="space-y-4">
+    <section className="overflow-hidden rounded-lg border bg-card" aria-label="Controles de entrega">
+      <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">
+        <h3 className="text-sm font-semibold">Controles de entrega</h3>
+        <span className="text-xs tabular-nums text-muted-foreground">{completed} de {deliverySteps.length} listos</span>
+      </div>
+      <div className="divide-y">
       {deliverySteps.map(({id, label, icon: Icon}) => {
         const status = order.controles[id];
         const actionable = !readOnly && order.acciones[id];
         const contents = <>
-          <div className="flex items-center justify-between gap-2">
-            <Icon className="size-4 shrink-0" />
-            <Badge variant="outline" className={cn("whitespace-nowrap text-[10px]",checkTone[status])}>
-              {status === "listo" && <Check className="mr-1 size-3" />}{checkNames[status]}
-            </Badge>
-          </div>
-          <div className="min-w-0 break-words text-[13px] font-semibold">{label}</div>
-          <div className="break-words text-xs text-muted-foreground">
-            {order.regularizaciones?.[id] ? `Fuera de SIG · ${deliveryTaskDate(order.regularizaciones[id])}` : order.personas[id].nombre || "Sin responsable"}
-          </div>
+          <span className={cn("grid size-8 shrink-0 place-items-center rounded-md border",checkTone[status])}>
+            {status === "listo" ? <Check className="size-4" aria-hidden="true" /> : <Icon className="size-4" aria-hidden="true" />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block break-words text-sm font-medium">{label}</span>
+            <span className="block break-words text-xs text-muted-foreground">
+              {order.regularizaciones?.[id] ? `Fuera de SIG · ${deliveryTaskDate(order.regularizaciones[id])}` : order.personas[id].nombre || "Sin responsable"}
+            </span>
+          </span>
+          <Badge variant="outline" className={cn("shrink-0 text-[11px]",checkTone[status])}>{checkNames[status]}</Badge>
         </>;
-        const style = "grid min-w-0 content-start gap-1 rounded-lg border bg-card p-2.5 text-left sm:p-3";
+        const style = "flex min-h-12 w-full items-center gap-2.5 border-l-2 border-l-transparent px-3 py-2 text-left";
         return actionable
           ? <button type="button" key={id} aria-pressed={chosen === id} className={cn(style,
-            "hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            chosen === id && "border-primary bg-primary/5 ring-1 ring-primary/20")}
+            "hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            chosen === id && "border-l-primary bg-primary/10")}
             onClick={() => { setChosen(id); setReason(""); setMentions([]); }}>{contents}</button>
           : <div key={id} className={style}>{contents}</div>;
       })}
+      </div>
     </section>
     {(order.enviado_en || order.controles.gerencia === "listo") && <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -251,7 +263,7 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
           : [<li key={m.id}>Falta identificar el chasis</li>])}
       </ul>
     </div>}
-    {!readOnly && active && order.acciones[active.id] && <form className="space-y-2 rounded-lg border bg-card p-3" onSubmit={event => {
+    {!readOnly && active && order.acciones[active.id] && <form className="space-y-3 rounded-lg border bg-card p-3" onSubmit={event => {
       event.preventDefault(); save(active.id, { fecha: date, motivo: reason, menciones: mentions });
     }}>
       <h3 className="text-sm font-semibold">{active.label}</h3>
@@ -260,7 +272,7 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
       </label>}
       <Textarea rows={2} maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} required={substitute}
         aria-label="Observación del control" placeholder={substitute ? "Motivo de la intervención administrativa" : "Observación (opcional)"} />
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <MentionPicker unitId={order.id} selected={mentions} onChange={setMentions} />
         <Button size="sm" disabled={busy || active.id === "comercial" && !date || substitute && !reason.trim()}>
           {active.action}
@@ -269,35 +281,43 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
     </form>}
     {readOnly && order.personas.admin && order.regularizar_hasta &&
       <RegularizePreviousDelivery checks={order.controles} deliveredOn={order.regularizar_hasta} busy={busy} save={save} />}
-    <section className="space-y-2 rounded-lg border bg-card p-3">
-      <h3 className="text-sm font-semibold">Historial</h3>
-      <details className="text-xs">
-        <summary className="cursor-pointer">Agregar observación</summary>
-        <form className="mt-2 space-y-2" onSubmit={event => {
+    <Collapsible className="rounded-lg border bg-card" onOpenChange={open => {
+      if (open) setCommentStep(chosen ?? (order.etapa === "autorizada" ? "logistica" : order.etapa));
+    }}>
+      <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+        <h3 className="flex items-center gap-2 text-sm font-semibold"><History className="size-4 text-muted-foreground" aria-hidden="true" />Historial</h3>
+        <CollapsibleTrigger asChild>
+          <Button type="button" size="sm" variant="outline"><MessageSquarePlus aria-hidden="true" />Agregar observación</Button>
+        </CollapsibleTrigger>
+      </div>
+      <CollapsibleContent>
+        <form className="space-y-3 border-t p-3" onSubmit={event => {
           event.preventDefault();
           save("comentario", { etapa: commentStep, motivo: comment, menciones: commentMentions });
         }}>
           <Select value={commentStep} onValueChange={value => setCommentStep(value as typeof commentStep)}>
-            <SelectTrigger aria-label="Etapa de la observación"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="sm:max-w-64" aria-label="Etapa de la observación"><SelectValue /></SelectTrigger>
             <SelectContent>
               {deliverySteps.map(step => <SelectItem key={step.id} value={step.id}>{step.label}</SelectItem>)}
               <SelectItem value="logistica">Logística</SelectItem>
             </SelectContent>
           </Select>
-          <Textarea aria-label="Observación del historial" rows={2} required maxLength={2000}
+          <Textarea aria-label="Observación del historial" placeholder="Escribí una observación…" rows={2} required maxLength={2000}
             value={comment} onChange={event => setComment(event.target.value)} />
-          <MentionPicker unitId={order.id} selected={commentMentions} onChange={setCommentMentions} />
-          <Button size="sm" disabled={busy || !comment.trim()}>Guardar observación</Button>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <MentionPicker unitId={order.id} selected={commentMentions} onChange={setCommentMentions} />
+            <Button size="sm" disabled={busy || !comment.trim()}>Guardar observación</Button>
+          </div>
         </form>
-      </details>
-      {order.historial.length > 0 && <ul className="mt-2 divide-y text-xs">{order.historial.map(h => <li key={h.id} className="py-2">
+      </CollapsibleContent>
+      {order.historial.length > 0 && <ul className="divide-y border-t px-3 text-xs">{order.historial.map(h => <li key={h.id} className="space-y-1 py-2.5">
         <p className="break-words">{actionNames[h.accion]} · {deliveryStageLabel(h.etapa)} · {h.actor}</p>
         {h.fecha_control && <p>Fecha del control · {deliveryTaskDate(h.fecha_control)}</p>}
         <p className="text-muted-foreground">{h.fecha_control && "Registrado en SIG · "}{new Date(h.fecha).toLocaleString("es-PY", { timeZone: "America/Asuncion" })}</p>
         {h.motivo && <p className="whitespace-pre-wrap break-words">{h.motivo}</p>}
         {!!h.menciones.length && <p className="break-words text-primary">{h.menciones.map(name => `@${name}`).join(" · ")}</p>}
       </li>)}</ul>}
-    </section>
+    </Collapsible>
   </div>;
 }
 

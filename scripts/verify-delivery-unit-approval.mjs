@@ -21,7 +21,7 @@ try {
     CREATE TABLE public.modulos(id text PRIMARY KEY,nombre text,activo boolean);
     CREATE TABLE public.app_secciones(id text PRIMARY KEY,modulo_id text,nombre text,orden integer,activo boolean);
     CREATE TYPE public.app_role AS ENUM ('admin','superadmin','jefatura','gerencia');
-    CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    CREATE TABLE auth.users(id uuid PRIMARY KEY,email text);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
       $$SELECT nullif(current_setting('test.user_id',true),'')::uuid$$;
     CREATE FUNCTION public.has_section_access(uuid,text) RETURNS boolean LANGUAGE sql STABLE AS
@@ -65,7 +65,7 @@ try {
   ]) await db.exec(await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8"));
 
   await db.exec(`
-    INSERT INTO auth.users VALUES ('${admin}'),('${seller}'),('${service}'),('${manager}'),('${mentioned}'),('${logistics}'),('${outsider}');
+    INSERT INTO auth.users(id) VALUES ('${admin}'),('${seller}'),('${service}'),('${manager}'),('${mentioned}'),('${logistics}'),('${outsider}');
     INSERT INTO public.profiles VALUES
       ('${admin}',NULL,'Administrador',NULL,true),('${seller}',NULL,'Comercial',NULL,true),
       ('${service}',NULL,'Juliana Beck',NULL,true),('${manager}',NULL,'Diego Barreiro',NULL,true),
@@ -313,6 +313,30 @@ try {
   await db.query("UPDATE public.maquinaria_unidades_operacion SET estado='CANCELADA' WHERE id=$1",[pendingUnit]);
   assert.equal((await inbox()).find(row=>row.id===pendingUnit),undefined);
   await assert.rejects(save(pendingUnit,"comercial",{fecha:"2099-05-02"}),/anulada/);
+
+  await db.exec(await readFile(new URL("../supabase/migrations/20261222180000_assign_delivery_documentation_to_blanca.sql",import.meta.url),"utf8"));
+  const coordinatorUser = id(8), coordinatorProfile = id(9);
+  await db.query("INSERT INTO auth.users(id,email) VALUES($1,'BLANCA.SILVA@CDM.COM.PY')",[coordinatorUser]);
+  await db.query("INSERT INTO public.profiles VALUES($1,$2,'Blanca Silva',NULL,true)",[coordinatorProfile,coordinatorUser]);
+  await db.exec(`
+    CREATE OR REPLACE FUNCTION public.has_section_access(uuid,text) RETURNS boolean LANGUAGE sql STABLE AS
+      $$SELECT $1<>'${coordinatorUser}' OR $2='entregas.aprobaciones'$$;
+  `);
+  await as(coordinatorUser);
+  assert.deepEqual((await stage(transit)).personas.documentos,{nombre:"Blanca Silva",mio:true});
+  assert.equal((await stage(transit)).acciones.comercial,false);
+  assert.ok((await inbox()).some(row=>row.id===id(92)));
+  assert.equal((await stage(ambiguous)).acciones.documentos,true);
+  assert.equal((await save(ambiguous,"documentos")).controles.documentos,"listo");
+  await assert.rejects(save(ambiguous,"comercial",{fecha:"2099-05-01"}),/Solo el responsable/);
+  await as(admin);
+  const reassigned = await save(ambiguous,"responsable",{etapa:"documentos",cuenta:mentioned,motivo:"Reemplazo"});
+  assert.equal(reassigned.personas.documentos.nombre,"Persona mencionada");
+  await as(coordinatorUser);
+  await assert.rejects(stage(ambiguous),/Sin acceso/);
+  await db.query("UPDATE public.profiles SET activo=false WHERE id=$1",[coordinatorProfile]);
+  await as(admin);
+  assert.equal((await stage(transit)).personas.documentos.nombre,"Administración");
   console.log("Verificados los controles por unidad, la facturación parcial y los avisos de Logística.");
 } catch (error) {
   console.error(error.message, error.code ?? '', error.where ?? '', error.position ?? '');

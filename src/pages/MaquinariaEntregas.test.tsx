@@ -56,7 +56,7 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
       ...unit, disponible: true, accion_mia: true, historial: [], controles,
       acciones: { comercial: true, documentos: true, servicios: false, gerencia: false },
       personas: { admin: true, comercial: { nombre: "Administración", mio: true },
-        documentos: { nombre: "Administración" }, servicios: { nombre: "Juliana Beck" }, gerencia: { nombre: "Diego Barreiro" } },
+        documentos: { nombre: "Blanca Silva" }, servicios: { nombre: "Juliana Beck" }, gerencia: { nombre: "Diego Barreiro" } },
       control: { bloqueada: false, pendientes: [], maquinas: [] },
     } };
     throw new Error(name);
@@ -90,6 +90,14 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   expect(within(panel).queryByText("Adjuntar factura")).toBeNull();
   fireEvent.click(within(panel).getByRole("button", { name: /documentación/i }));
   expect(within(panel).getByRole("button", { name: /aprobar documentación/i })).toBeTruthy();
+  expect(within(panel).getByText("Blanca Silva")).toBeTruthy();
+  const observation = within(panel).getByRole("button", { name: "Agregar observación" });
+  expect(observation.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(observation);
+  expect(within(panel).getByLabelText("Etapa de la observación").textContent).toBe("Documentación");
+  expect(within(panel).getByRole("button", { name: "Guardar observación" })).toBeTruthy();
+  fireEvent.click(observation);
+  expect(within(panel).queryByRole("button", { name: "Guardar observación" })).toBeNull();
   expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_ver_aprobacion_maquina", { p_unidad: "u1" });
   expect(mocks.rpc).not.toHaveBeenCalledWith("maquinaria_ver_aprobacion_maquina", { p_unidad: "u2" });
 });

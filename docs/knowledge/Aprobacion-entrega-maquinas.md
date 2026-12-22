@@ -3,7 +3,7 @@
 **Entregas → Aprobaciones** muestra una fila por máquina y un indicador de cuatro controles. Cada control tiene su propio estado. El panel de detalle es lateral en escritorio y se abre desde abajo en el teléfono. Los responsables aparecen dentro del detalle. El menú de tres puntos contiene Ajustes, Máquinas de la NP y el enlace a la Nota de pedido para quienes tienen permiso de Parque → Operaciones. La barra combina vista, disponibilidad, marca, control pendiente y fecha prevista. Los filtros se aplican antes de paginar. Los vencimientos y los próximos siete días usan la fecha local de Paraguay.
 
 - **Fecha prevista.** La registra un administrador de SIG con acceso a Entregas.
-- **Documentación.** Administración puede aprobarla incluso mientras la máquina está en tránsito. Por defecto, actúa un administrador con acceso a Entregas.
+- **Documentación.** Blanca Silva es la responsable habitual, identificada por su correo de inicio de sesión y el permiso **Entregas → Aprobaciones**. Puede aprobar mientras la máquina está en tránsito. Los administradores pueden actuar con motivo y reasignar el control. Si la cuenta habitual no está habilitada, Administración puede aprobar.
 - **Máquina lista.** Juliana Beck puede aprobarla cuando la máquina esté disponible y se hayan resuelto sus OS y los pendientes asociados a esa unidad. Documentación puede seguir pendiente.
 - **Autorización.** Diego Barreiro autoriza cuando hay fecha, documentación y preparación confirmadas para esa máquina. SIG comprueba la disponibilidad y que los controles de Servicios sigan vigentes.
 
@@ -11,7 +11,7 @@ La casilla **Pendientes**, junto a Chasis, muestra los pendientes abiertos de es
 
 La migración vincula automáticamente los pendientes anteriores cuando la NP tenía una única máquina y esa unidad sigue activa. Si hay más de una máquina, el pendiente queda visible como **Sin máquina asignada** en la NP. En ese caso, Operaciones elige la máquina al editar el pendiente. La bandeja y el bloqueo de Servicios aplican el pendiente a la unidad una vez asociada.
 
-Los ajustes de administrador permiten reabrir un control con motivo. Al reabrirlo se invalida la autorización y se conservan los demás controles. Las observaciones y menciones quedan en el historial de la máquina. El selector de menciones incluye cuentas activas de SIG. La asignación de responsables y la consulta de la ficha requieren los permisos correspondientes.
+Los ajustes de administrador permiten reabrir un control con motivo. Al reabrirlo se invalida la autorización y se conservan los demás controles. El panel muestra el avance y una fila por control. El botón **Agregar observación** abre el formulario del historial con el control seleccionado. Las observaciones y menciones quedan en el historial de la máquina. El selector de menciones incluye cuentas activas de SIG.
 
 Al asignar un pendiente a una cuenta activa de SIG, la campana muestra el aviso al responsable. Si su cuenta carece del permiso de Operaciones, el aviso abre **Mis pendientes de entrega** con su tarea. La reasignación retira el aviso anterior y notifica al nuevo responsable.
 
