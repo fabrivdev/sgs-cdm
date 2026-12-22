@@ -25,6 +25,8 @@ La autorización genera un aviso en la campana de Ángela Knorst para que marque
 
 El despacho, el registro de fecha física y la facturación son operaciones distintas. La fecha real se registra por unidad. Las facturas se adjuntan en **Parque → Operaciones**. Entregas muestra su estado y conserva el criterio de evidencia por chasis, factura vinculada a la unidad o referencia histórica inequívoca. Las unidades con evidencia confirmada de factura quedan fuera de **Por entregar**.
 
+Si una NP histórica figura como **Facturada** o **Cerrada**, cada máquina que sigue pendiente conserva sus propios controles. La disponibilidad de esa unidad habilita el control de Servicios. La bandeja y el guardado comprueban la evidencia de facturación y el registro físico por unidad. Ver `20261222170000_fix_machine_delivery_partial_billing.sql`.
+
 En una máquina con fecha física registrada, **Regularizar entrega anterior** permite a administradores cargar las fechas de los controles realizados fuera de SIG y su respaldo. Los controles registrados y los regularizados cuentan en el progreso de la bandeja. El historial conserva la fecha del control y la cuenta y fecha del registro. La regularización es por unidad y no genera autorización operativa, aviso de despacho ni cambios de factura.
 
 Verificación local con `node scripts/verify-delivery-unit-approval.mjs` y pruebas de la bandeja a 390 y 1440 píxeles.

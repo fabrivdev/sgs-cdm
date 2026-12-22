@@ -280,7 +280,40 @@ try {
   assert.equal((await stage(historical)).regularizar_hasta,null);
   assert.equal((await stage(historical)).controles.gerencia,"listo");
   assert.equal((await notices()).some(notice=>notice.hitos.unidad===historical),false);
-  console.log("Verificados los permisos y avisos de Logística por documentación y fecha del pedido de origen.");
+
+  await db.exec(await readFile(new URL("../supabase/migrations/20261222170000_fix_machine_delivery_partial_billing.sql",import.meta.url),"utf8"));
+  const partiallyBilledOrder = id(93), billedUnit = id(94), pendingUnit = id(95);
+  await db.exec(`
+    INSERT INTO public.maquinaria_operaciones VALUES
+      ('${partiallyBilledOrder}','NP0930','Cliente histórico',current_date,'Comercial',NULL,'FACTURADA');
+    INSERT INTO public.maquinaria_operacion_lineas(id,operacion_id,modelo,datos_extraidos) VALUES
+      ('${id(96)}','${partiallyBilledOrder}','LEXION 7600','{"historico_pedido":{"factura_numero":"001-001-0005359"}}'),
+      ('${id(97)}','${partiallyBilledOrder}','CONVIO 1230','{"historico_pedido":{"valor_factura":126000}}');
+    INSERT INTO public.maquinaria_unidades_operacion VALUES
+      ('${billedUnit}','${id(96)}',1,'LEXION-01','FACTURADA'),
+      ('${pendingUnit}','${id(97)}',1,'CONVIO-01','DISPONIBLE');
+  `);
+  await as(admin);
+  assert.equal((await inbox()).find(row=>row.id===billedUnit),undefined);
+  assert.equal((await inbox("entregadas")).find(row=>row.id===billedUnit)?.facturada,true);
+  assert.equal((await inbox("pendientes")).find(row=>row.id===pendingUnit)?.en_circuito,true);
+  const pendingDetail = (await rows("SELECT public.maquinaria_ver_entrega_fisica($1) AS info",[pendingUnit]))[0].info;
+  assert.equal(pendingDetail.controles.comercial,"pendiente");
+  assert.equal(pendingDetail.facturada,false);
+  assert.equal((await save(pendingUnit,"comercial",{fecha:"2099-05-01"})).controles.comercial,"listo");
+  await assert.rejects(save(billedUnit,"comercial",{fecha:"2099-05-01"}),/entregada/);
+
+  await db.query("UPDATE public.maquinaria_operaciones SET estado='CERRADA' WHERE id=$1",[partiallyBilledOrder]);
+  assert.equal((await save(pendingUnit,"documentos")).controles.documentos,"listo");
+  await as(service);
+  assert.equal((await save(pendingUnit,"servicios")).controles.servicios,"listo");
+  await as(manager);
+  assert.equal((await save(pendingUnit,"gerencia")).etapa,"autorizada");
+  await as(admin);
+  await db.query("UPDATE public.maquinaria_unidades_operacion SET estado='CANCELADA' WHERE id=$1",[pendingUnit]);
+  assert.equal((await inbox()).find(row=>row.id===pendingUnit),undefined);
+  await assert.rejects(save(pendingUnit,"comercial",{fecha:"2099-05-02"}),/anulada/);
+  console.log("Verificados los controles por unidad, la facturación parcial y los avisos de Logística.");
 } catch (error) {
   console.error(error.message, error.code ?? '', error.where ?? '', error.position ?? '');
   process.exitCode = 1;
