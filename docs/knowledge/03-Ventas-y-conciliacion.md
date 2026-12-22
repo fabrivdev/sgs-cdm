@@ -1,5 +1,7 @@
 # Ventas y conciliación
 
+Servicios y Máquinas muestran a la derecha del título la última carga de facturación TOTVS que aporta líneas a su propia sección. El corte usa hora de Paraguay y es independiente de los filtros. La migración `20261222160000_service_machine_sales_last_update.sql` consulta la procedencia de las líneas e incluye cargas que las reconfirman. La consulta exige el permiso de Ventas de cada sección (Servicios o Parque). Repuestos conserva su consulta de actualización.
+
 Las clasificaciones documentales confirmadas se guardan por fecha, factura, sucursal y código en `ventas_servicios_clasificaciones_confirmadas`. El reporte enriquecido las prioriza al resolver marca y tipo, conservando identidad del documento al reimportar. Se registran motivo, fecha y usuario de confirmación cuando exista sesión. Solo se administran mediante SQL autorizado. No asignan OS ni horas ni modifican importes o comisiones. Migración `20261119150000_confirmed_service_document_classifications.sql`.
 
 `20261119160000_allow_type_only_service_classification.sql` permite confirmar el tipo de un documento sin atribuir una marca no acreditada. El reporte conserva su resolución de marca existente cuando la corrección solo define el tipo.

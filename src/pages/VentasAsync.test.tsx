@@ -1,11 +1,15 @@
 import { StrictMode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as renderView, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MaquinasDashboardResponse } from "@/components/ventas/MaquinasVentas";
 import Ventas from "./Ventas";
 
 const { rpc, viewport } = vi.hoisted(() => ({ rpc: vi.fn(), viewport: { mobile: true } }));
+function render(view: Parameters<typeof renderView>[0]) {
+  const client = new QueryClient();
+  return renderView(view, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+}
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc } }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ can: () => false, hasSectionAccess: () => false }) }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.mobile }));
@@ -52,7 +56,7 @@ beforeEach(() => {
   requests = [];
   viewport.mobile = true;
   rpc.mockImplementation((name: string, params: {p_agrupacion?:string}) => {
-    if (name === "ventas_repuestos_ultima_actualizacion_v1") return { abortSignal: () => Promise.resolve({ data: null, error: null }) };
+    if (name.includes("ultima_actualizacion")) return { abortSignal: () => Promise.resolve({ data: null, error: null }) };
     if (name !== "ventas_maquinas_dashboard_filtros_v2") return Promise.resolve({ data: [], error: null });
     if (params.p_agrupacion === "dia") return Promise.resolve({data:{periodos:[]},error:null});
     const request = deferred();
@@ -76,7 +80,7 @@ describe("Ventas machine request ownership", () => {
   });
 
   it("offers actual secondary filters in Ventas de Repuestos instead of only repeating the toolbar", () => {
-    render(<QueryClientProvider client={new QueryClient()}><Ventas area="repuestos" /></QueryClientProvider>);
+    render(<Ventas area="repuestos" />);
     const trigger = screen.getByRole("button", { name: "Más filtros" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(trigger);
@@ -174,7 +178,8 @@ describe("Ventas machine request ownership", () => {
     const retry = screen.getByRole("button", { name: "Reintentar" });
     fireEvent.click(retry);
     expect(requests).toHaveLength(3);
-    expect(rpc.mock.calls[2]).toEqual(rpc.mock.calls[1]);
+    const salesCalls = rpc.mock.calls.filter(([name]) => name === "ventas_maquinas_dashboard_filtros_v2");
+    expect(salesCalls[2]).toEqual(salesCalls[1]);
     expect(screen.queryByText("No se pudo conectar")).not.toBeInTheDocument();
     await succeed(0, 111);
     expect(screen.getByText("Cargando facturación…")).toBeInTheDocument();

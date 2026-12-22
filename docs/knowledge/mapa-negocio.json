@@ -1406,6 +1406,7 @@
       ],
       "sources": [
         "supabase/migrations/20260922130000_include_unlinked_service_refacturations.sql",
+        "supabase/migrations/20261222160000_service_machine_sales_last_update.sql",
         "scripts/verify-unlinked-service-refacturations-sql.mjs",
         "docs/knowledge/03-Ventas-y-conciliacion.md"
       ],
@@ -2816,6 +2817,7 @@
       "description": "Teléfono: composición continua con rango, tres indicadores y Períodos/Resumen/Detalle visibles; sin plegado predeterminado. Resumen por período y dimensiones comerciales: marca/tipo/condición, vendedores, clientes y detalle histórico/actual.",
       "sources": [
         "src/components/ventas/MaquinasVentas.tsx",
+        "supabase/migrations/20261222160000_service_machine_sales_last_update.sql",
         "docs/knowledge/25-Revision-movil-transversal.md"
       ],
       "flows": [

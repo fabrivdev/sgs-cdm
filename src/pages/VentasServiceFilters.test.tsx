@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Ventas from "./Ventas";
@@ -25,15 +26,19 @@ vi.mock("@/components/filters/FiltersBar",()=>({
 }));
 const amounts={mo:100,km:10,repuestos:20,terceros:0,neto:130};
 function setup() {
-  rpc.mockImplementation(async(name:string,params:Record<string,unknown>)=> {
+  rpc.mockImplementation((name:string,params:Record<string,unknown>)=> {
+    if (name === "ventas_ultima_actualizacion_totvs_v1") return { abortSignal: () => Promise.resolve({ data: null, error: null }) };
+    return serviceResponse(name, params);
+  });
+  const view=render(<QueryClientProvider client={new QueryClient()}><Ventas area="servicios" /></QueryClientProvider>);
+  openFilters();
+  return view;
+}
+async function serviceResponse(name: string, params: Record<string, unknown>) {
     if(name==='ventas_servicios_dimensiones') return {data:[{marca:'HORSCH',tipo_maquina:'SEMBRADORAS'}],error:null};
     if(name.startsWith('ventas_servicios_panorama')) return {data:{resumen:{total:130,facturas:1,clientes:1,ordenes:1,promedio:130},periodos:[{periodo:'2026-08-01',total:130,...amounts,facturas:1,clientes:1,metodologia:'actual'}],desde:params.p_desde,hasta:params.p_hasta},error:null};
     if(name.startsWith('ventas_servicios_indicadores')) return {data:{totales:{...amounts,ordenes:1,documentos:1,horas:4},por_tipo:[],por_marca_tipo:[],por_maquina:[]},error:null};
     return {data:[],error:null};
-  });
-  const view=render(<Ventas area="servicios" />);
-  openFilters();
-  return view;
 }
 const openFilters=()=>{
   const trigger=screen.getByRole('button',{name:'Más filtros'});

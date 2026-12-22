@@ -33,18 +33,21 @@ import { money as formatMoney } from "@/components/dashboard/utils";
 import { serviceFiltersKey, type ServiceSalesFilters } from "@/components/ventas/serviceSalesFilters";
 import { partsSellerName } from "@/lib/partsSellerName";
 
-const partsUpdateFormatter = new Intl.DateTimeFormat("es-PY", {
+const totvsUpdateFormatter = new Intl.DateTimeFormat("es-PY", {
   timeZone: "America/Asuncion",
   dateStyle: "short",
   timeStyle: "short",
   hourCycle: "h23",
 });
 
-function PartsLastUpdate() {
+function SalesLastUpdate({ area }: { area: VentasArea }) {
   const { data, isPending, isError } = useQuery({
-    queryKey: ["ventas-repuestos-ultima-actualizacion"],
+    queryKey: ["ventas-ultima-actualizacion-totvs", area],
     queryFn: async ({ signal }) => {
-      const { data, error } = await supabase.rpc("ventas_repuestos_ultima_actualizacion_v1").abortSignal(signal);
+      const request = area === "repuestos"
+        ? supabase.rpc("ventas_repuestos_ultima_actualizacion_v1")
+        : supabase.rpc("ventas_ultima_actualizacion_totvs_v1", { p_area: area });
+      const { data, error } = await request.abortSignal(signal);
       if (error) throw error;
       return data;
     },
@@ -56,7 +59,7 @@ function PartsLastUpdate() {
   return <span aria-live="polite" className="max-w-28 text-right text-[11px] leading-tight text-muted-foreground sm:max-w-none sm:text-xs">
     Última actualización de TOTVS · {isError ? "No disponible" : isPending ? "Consultando…" :
       date && Number.isFinite(date.getTime())
-        ? <time dateTime={date.toISOString()} className="whitespace-nowrap tabular-nums">{partsUpdateFormatter.format(date)}</time>
+        ? <time dateTime={date.toISOString()} className="whitespace-nowrap tabular-nums">{totvsUpdateFormatter.format(date)}</time>
         : "Sin carga registrada"}
   </span>;
 }
@@ -482,7 +485,7 @@ function VentasContent({ area }: { area: VentasArea }) {
     : { marcas: [...new Set(machineOptions.map(option => option.marca))].sort(), tipos: [...new Set(machineOptions.map(option => option.tipo_maquina))].sort(), vendedores: [] };
   return (
     <SalesSectionExportsProvider><PageShell className="sales-workspace">
-      <PageHeader className="sales-page-header" title={copy.title} actions={area === "repuestos" && <PartsLastUpdate />} />
+      <PageHeader className="sales-page-header" title={copy.title} actions={<SalesLastUpdate area={area} />} />
       <FiltersBar className="sales-toolbar" secondaryActions={<SalesSectionExportMenu />} search={{ value: buscar, onChange: setBuscar, placeholder: copy.search }} activeCount={activeFilters} onClear={() => { setBuscar(""); setSucursal("TODAS"); setTipoTiempo("TODOS"); setMarca(""); setTipoMaquina(""); setMachineSeller(""); setPartsBrand(""); setPartsSeller(""); setIncludePartsInOs(false); setServiceFilters({}); }} expanded={<>
         {area === "servicios" && <>
           <FilterSelect label="Tipo de tiempo" value={tipoTiempo} onChange={setTipoTiempo} placeholder="Todos" width="w-full" options={[{ value: "TODOS", label: "Todos" }, { value: "Cliente", label: "Cliente" }, { value: "Garantia", label: "Garantía" }, { value: "Interno", label: "Interno" }, { value: "Agrega al costo", label: "Agrega al costo" }, { value: "No informado", label: "No informado" }]} />

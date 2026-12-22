@@ -12944,6 +12944,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string | null
       }
+      ventas_ultima_actualizacion_totvs_v1: {
+        Args: { p_area: string }
+        Returns: string | null
+      }
       ventas_repuestos_listado_filtros_v1: {
         Args: {
           p_buscar?: string

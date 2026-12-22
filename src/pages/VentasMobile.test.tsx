@@ -29,8 +29,11 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   viewport.mobile = true;
   can.mockReturnValue(true);
-  rpc.mockImplementation((name: string) => {
-    const response = Promise.resolve({ data: responses[name] ?? { total: 0, pagina: 1, paginas: 1, total_periodo: 0, filas: [] }, error: null });
+  rpc.mockImplementation((name: string, args?: { p_area?: VentasArea }) => {
+    const data = name === "ventas_ultima_actualizacion_totvs_v1"
+      ? args?.p_area === "servicios" ? "2026-12-22T17:05:00Z" : "2026-12-22T16:45:00Z"
+      : responses[name] ?? { total: 0, pagina: 1, paginas: 1, total_periodo: 0, filas: [] };
+    const response = Promise.resolve({ data, error: null });
     return Object.assign(response, { abortSignal: () => response });
   });
 });
@@ -40,12 +43,21 @@ function setup(area: VentasArea) {
 }
 const nav = () => within(screen.getByRole("navigation", { name: "Vistas de ventas" }));
 describe("selected mobile Sales composition", () => {
-  it.each([true, false])("shows the TOTVS import time in the shared Repuestos header (mobile: %s)", async mobile => {
+  it.each([
+    ["repuestos", true, "21/12/26, 11:36", "2026-12-21T14:36:00.000Z"],
+    ["repuestos", false, "21/12/26, 11:36", "2026-12-21T14:36:00.000Z"],
+    ["servicios", true, "22/12/26, 14:05", "2026-12-22T17:05:00.000Z"],
+    ["servicios", false, "22/12/26, 14:05", "2026-12-22T17:05:00.000Z"],
+    ["maquinas", true, "22/12/26, 13:45", "2026-12-22T16:45:00.000Z"],
+    ["maquinas", false, "22/12/26, 13:45", "2026-12-22T16:45:00.000Z"],
+  ] as const)("shows the %s import time in the title row (mobile: %s)", async (area, mobile, label, iso) => {
     viewport.mobile = mobile;
-    setup("repuestos");
-    const timestamp = await screen.findByText(/21\/12\/26.*11:36/);
-    expect(timestamp).toHaveAttribute("datetime", "2026-12-21T14:36:00.000Z");
+    setup(area);
+    const timestamp = await screen.findByText(label);
+    expect(timestamp).toHaveAttribute("datetime", iso);
     expect(timestamp.closest("header")).toHaveTextContent("Última actualización de TOTVS");
+    expect(timestamp.closest("header > div")).toContainElement(screen.getByRole("heading", { level: 1 }));
+    if (area !== "repuestos") expect(rpc).toHaveBeenCalledWith("ventas_ultima_actualizacion_totvs_v1", { p_area: area });
   });
 
   it("keeps Repuestos data available when the update timestamp cannot load", async () => {
