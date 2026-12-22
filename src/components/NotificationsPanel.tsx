@@ -31,7 +31,7 @@ export function NotificationsPanel({ count }: { count: number }) {
   const assignmentTaskIds = new Set(assignmentAlerts.map(alert => alert.pendiente_id));
   const deliveryAlerts = [
     ...assignmentAlerts.map(task => ({
-      ...task, assignmentId: task.id, id: task.pendiente_id, aviso: "Pendiente de entrega asignado", semaforo: "VERDE",
+      ...task, assignmentId: task.id, id: task.pendiente_id, es_mio: true, aviso: "Pendiente de entrega asignado", semaforo: "VERDE",
     })),
     ...(delivery.isError ? [] : delivery.data ?? [])
       .filter(task => !assignmentTaskIds.has(task.id)).map(task => ({ ...task, assignmentId: null })),
@@ -177,7 +177,7 @@ export function NotificationsPanel({ count }: { count: number }) {
                       void deliveryTaskRpc("maquinaria_marcar_aviso_asignacion_entrega_visto", { p_id: task.assignmentId })
                         .then(() => assignments.refetch());
                     }
-                    setOpen(false); navigate(canSeeDelivery
+                    setOpen(false); navigate(canSeeDelivery && !task.es_mio
                     ? `/parque-operaciones?vista=pendientes&operacion=${task.operacion_id}&pendiente=${task.id}`
                     : `/mis-pendientes-entrega?pendiente=${task.id}`); }}>
                   <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"><ClipboardList className="size-3.5" /></span>
@@ -188,6 +188,7 @@ export function NotificationsPanel({ count }: { count: number }) {
                       : task.semaforo === "VERDE" ? "block text-[11px] text-emerald-700" : "block text-[11px] text-amber-800"}>
                       {task.aviso} · {deliveryTaskDate(task.vencimiento)}
                     </span>
+                    {task.es_mio && <span className="block pt-0.5 text-xs font-medium text-primary">Cambiar estado</span>}
                   </span>
                 </button>
               ))}

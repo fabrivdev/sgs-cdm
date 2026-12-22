@@ -2925,6 +2925,7 @@
         "src/pages/MaquinariaOperaciones.tsx",
         "src/components/parque/DeliveryTasks.tsx",
         "src/components/NotificationsPanel.tsx",
+        "supabase/migrations/20261221150000_delivery_task_personal_status.sql",
         "supabase/migrations/20261215120000_machine_delivery_tasks.sql",
         "supabase/migrations/20261215130000_machine_delivery_task_dependencies.sql",
         "src/components/lists/CompactListTable.tsx",

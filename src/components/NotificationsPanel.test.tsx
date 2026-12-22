@@ -6,6 +6,7 @@ import { NotificationsPanel } from "./NotificationsPanel";
 
 const mocks = vi.hoisted(() => ({
   user: { id: "responsable" },
+  operations: false,
   rpc: vi.fn(),
   from: vi.fn(),
   channel: vi.fn(),
@@ -14,7 +15,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/integrations/supabase/client", () => ({ supabase: mocks }));
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: mocks.user, isAdmin: false, hasSectionAccess: () => false, hasModuloAccess: () => false,
+    user: mocks.user, isAdmin: false,
+    hasSectionAccess: (name: string) => name === "parque.operaciones" && mocks.operations,
+    hasModuloAccess: (name: string) => name === "parque" && mocks.operations,
   }),
 }));
 vi.mock("@/lib/machineDeliveryTradeIn",()=>({useTradeInAlerts:()=>({query:{data:[]},seen:{mutate:vi.fn()}})}));
@@ -31,7 +34,8 @@ function Location() {
   return <span>{location.pathname + location.search}</span>;
 }
 
-it("actualiza la campana al recibir la asignación y abre la tarea personal sin permiso de Operaciones", async () => {
+it.each([false, true])("abre la tarea asignada en Mis pendientes cuando el permiso de Operaciones es %s", async operations => {
+  mocks.operations = operations;
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   const channel = { on: vi.fn().mockReturnThis(), subscribe: vi.fn().mockReturnThis() };
   mocks.channel.mockReturnValue(channel);

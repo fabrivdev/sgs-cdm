@@ -68,6 +68,8 @@ type TaskRpc = {
   };
   (name: "maquinaria_pendientes_responsables_v2"): PromiseLike<{ data: { id: string; nombre: string; sucursal: string | null; tiene_cuenta: boolean }[] | null; error: Error | null }>;
   (name: "maquinaria_guardar_pendiente_entrega_v3", args: TaskInput): PromiseLike<{ data: string | null; error: Error | null }>;
+  (name: "maquinaria_actualizar_estado_pendiente_entrega", args: { p_id: string; p_estado: DeliveryTaskState; p_version: string }):
+    PromiseLike<{ data: string | null; error: Error | null }>;
   (name: "maquinaria_historial_pendiente_entrega", args: { p_id: string }): PromiseLike<{ data: TaskHistory[] | null; error: Error | null }>;
 };
 export const deliveryTaskRpc = supabase.rpc.bind(supabase) as unknown as TaskRpc;

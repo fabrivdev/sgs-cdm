@@ -65,10 +65,26 @@ it("muestra el requisito pendiente en la vista personal y limita la edición a l
     ? { range: async () => ({ data: [{ ...task, bloqueada: true, requisitos: [requiresParts], puede_planificar: false }], error: null }) }
     : Promise.resolve({ data: [], error: null }));
   mount({ personal: true, focusedId: task.id });
-  const editor = await screen.findByRole("region", { name: "Detalle del pendiente" });
-  expect(await within(editor).findByText("En espera de Recibir accesorio.")).toBeTruthy();
-  expect(within(editor).getByRole("combobox", { name: "Responsable" })).toBeDisabled();
+  const editor = await screen.findByRole("dialog", { name: "Cambiar estado" });
+  expect(within(editor).getByText("Para resolver, primero debe completarse Recibir accesorio.")).toBeTruthy();
+  expect(within(editor).queryByRole("combobox", { name: "Responsable" })).toBeNull();
+  fireEvent.keyDown(within(editor).getByRole("combobox", { name: "Estado" }), { key: "ArrowDown" });
+  expect(await screen.findByRole("option", { name: "Resuelto" })).toHaveAttribute("aria-disabled", "true");
   expect(rpc).toHaveBeenCalledWith("maquinaria_listar_pendientes_entrega_v3", expect.objectContaining({ p_personales: true }));
+});
+
+it("permite actualizar solo el estado desde Mis pendientes, sin Abrir Operaciones ni reenviar la planificación", async () => {
+  mount({ personal: true });
+  fireEvent.click(await screen.findByRole("button", { name: /Cambiar estado.*Accesorio de plataforma/ }));
+  const dialog = screen.getByRole("dialog", { name: "Cambiar estado" });
+  fireEvent.keyDown(within(dialog).getByRole("combobox", { name: "Estado" }), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "Resuelto" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Guardar estado" }));
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith("maquinaria_actualizar_estado_pendiente_entrega", {
+    p_id: task.id, p_estado: "RESUELTO", p_version: task.actualizado_en,
+  }));
+  expect(rpc).not.toHaveBeenCalledWith("maquinaria_guardar_pendiente_entrega_v3", expect.anything());
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
 it("registra un pendiente nuevo como Sin iniciar", async () => {
