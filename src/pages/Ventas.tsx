@@ -14,6 +14,7 @@ import { differenceInCalendarDays, endOfDay, endOfISOWeek, endOfMonth, endOfYear
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader, PageShell, KpiItem, KpiStrip, Panel } from "@/components/layout/AppPrimitives";
 import { FilterCustom, FilterDate, FilterSelect, FiltersBar } from "@/components/filters/FiltersBar";
+import { Switch } from "@/components/ui/switch";
 import { PeriodSelector } from "@/components/dashboard/DashboardPanels";
 import type { PeriodMode } from "@/components/dashboard/types";
 import { ErrorState } from "@/components/ErrorState";
@@ -52,7 +53,7 @@ function PartsLastUpdate() {
   });
   const date = data ? new Date(data) : null;
 
-  return <span aria-live="polite">
+  return <span aria-live="polite" className="max-w-28 text-right text-[11px] leading-tight text-muted-foreground sm:max-w-none sm:text-xs">
     Última actualización de TOTVS · {isError ? "No disponible" : isPending ? "Consultando…" :
       date && Number.isFinite(date.getTime())
         ? <time dateTime={date.toISOString()} className="whitespace-nowrap tabular-nums">{partsUpdateFormatter.format(date)}</time>
@@ -338,6 +339,7 @@ function VentasContent({ area }: { area: VentasArea }) {
   const [tipoMaquina, setTipoMaquina] = useState("");
   const [partsBrand, setPartsBrand] = useState("");
   const [partsSeller, setPartsSeller] = useState("");
+  const [includePartsInOs, setIncludePartsInOs] = useState(false);
   const [serviceFilters, setServiceFilters] = useState<ServiceSalesFilters>({});
   const serviceFilterKey = serviceFiltersKey(serviceFilters);
   const changeServiceFilter = useCallback((key: keyof ServiceSalesFilters, value: string) => {
@@ -360,7 +362,8 @@ function VentasContent({ area }: { area: VentasArea }) {
     if (area !== "repuestos") return;
     let alive = true;
     setPartsOptionsError("");
-    (supabase as any).rpc("ventas_repuestos_listado_v3", {
+    const report = includePartsInOs ? "ventas_repuestos_listado_con_os_v1" : "ventas_repuestos_listado_v3";
+    (supabase as any).rpc(report, {
       p_desde: desde,
       p_hasta: hasta,
       p_sucursal: sucursal === "TODAS" ? null : sucursal,
@@ -378,7 +381,7 @@ function VentasContent({ area }: { area: VentasArea }) {
       if (optionsError) setPartsOptionsError(optionsError.message ?? "No se pudieron cargar los vendedores.");
     });
     return () => { alive = false; };
-  }, [area, desde, hasta, sucursal]);
+  }, [area, desde, hasta, sucursal, includePartsInOs]);
   const [tipoTiempo, setTipoTiempo] = useState("TODOS");
   const [machineSeller, setMachineSeller] = useState("");
   const [selectedPeriod, setSelectedPeriod] = useState<string | null>(null);
@@ -462,7 +465,7 @@ function VentasContent({ area }: { area: VentasArea }) {
     return { desde: selectedPeriod > desde ? selectedPeriod : desde, hasta: periodEndIso < hasta ? periodEndIso : hasta };
   }, [selectedPeriod, desde, hasta, periodMode]);
   const copy = AREA_COPY[area];
-  const activeFilters = Number(sucursal !== "TODAS") + Number(Boolean(buscar)) + Number(area === "servicios" && tipoTiempo !== "TODOS") + Number((area === "servicios" || area === "maquinas") && Boolean(marca)) + Number((area === "servicios" || area === "maquinas") && Boolean(tipoMaquina)) + Number(area === "maquinas" && Boolean(machineSeller)) + Number(area === "repuestos" && Boolean(partsBrand)) + Number(area === "repuestos" && Boolean(partsSeller)) + (area === "servicios" ? Object.keys(JSON.parse(serviceFilterKey)).length : 0);
+  const activeFilters = Number(sucursal !== "TODAS") + Number(Boolean(buscar)) + Number(area === "servicios" && tipoTiempo !== "TODOS") + Number((area === "servicios" || area === "maquinas") && Boolean(marca)) + Number((area === "servicios" || area === "maquinas") && Boolean(tipoMaquina)) + Number(area === "maquinas" && Boolean(machineSeller)) + Number(area === "repuestos" && Boolean(partsBrand)) + Number(area === "repuestos" && Boolean(partsSeller)) + Number(area === "repuestos" && includePartsInOs) + (area === "servicios" ? Object.keys(JSON.parse(serviceFilterKey)).length : 0);
   
   const summary = area === "servicios" ? serviciosSummary : area === "maquinas" ? maquinasData?.resumen : data;
   const averageValue = area === "maquinas"
@@ -479,8 +482,8 @@ function VentasContent({ area }: { area: VentasArea }) {
     : { marcas: [...new Set(machineOptions.map(option => option.marca))].sort(), tipos: [...new Set(machineOptions.map(option => option.tipo_maquina))].sort(), vendedores: [] };
   return (
     <SalesSectionExportsProvider><PageShell className="sales-workspace">
-      <PageHeader className="sales-page-header" title={copy.title} meta={area === "repuestos" && <PartsLastUpdate />} />
-      <FiltersBar className="sales-toolbar" secondaryActions={<SalesSectionExportMenu />} search={{ value: buscar, onChange: setBuscar, placeholder: copy.search }} activeCount={activeFilters} onClear={() => { setBuscar(""); setSucursal("TODAS"); setTipoTiempo("TODOS"); setMarca(""); setTipoMaquina(""); setMachineSeller(""); setPartsBrand(""); setPartsSeller(""); setServiceFilters({}); }} expanded={<>
+      <PageHeader className="sales-page-header" title={copy.title} actions={area === "repuestos" && <PartsLastUpdate />} />
+      <FiltersBar className="sales-toolbar" secondaryActions={<SalesSectionExportMenu />} search={{ value: buscar, onChange: setBuscar, placeholder: copy.search }} activeCount={activeFilters} onClear={() => { setBuscar(""); setSucursal("TODAS"); setTipoTiempo("TODOS"); setMarca(""); setTipoMaquina(""); setMachineSeller(""); setPartsBrand(""); setPartsSeller(""); setIncludePartsInOs(false); setServiceFilters({}); }} expanded={<>
         {area === "servicios" && <>
           <FilterSelect label="Tipo de tiempo" value={tipoTiempo} onChange={setTipoTiempo} placeholder="Todos" width="w-full" options={[{ value: "TODOS", label: "Todos" }, { value: "Cliente", label: "Cliente" }, { value: "Garantia", label: "Garantía" }, { value: "Interno", label: "Interno" }, { value: "Agrega al costo", label: "Agrega al costo" }, { value: "No informado", label: "No informado" }]} />
           <FilterSelect label="Marca" value={marca || "TODAS"} onChange={v => setMarca(v === "TODAS" ? "" : v)} placeholder="Todas" width="w-full" options={[{value:"TODAS",label:"Todas"}, ...dimensionOptions.marcas.map(value=>({value,label:value}))]} />
@@ -496,18 +499,25 @@ function VentasContent({ area }: { area: VentasArea }) {
         </>}
         {area === "repuestos" && <>
           <FilterSelect label="Marca" value={partsBrand || "TODAS"} onChange={value => setPartsBrand(value === "TODAS" ? "" : value)} placeholder="Todas" width="w-full" options={[{ value: "TODAS", label: "Todas" }, { value: "CLAAS", label: "CLAAS" }, { value: "HORSCH", label: "HORSCH" }, { value: "OTROS", label: "Otros" }]} />
-          <FilterSelect label="Vendedor" value={partsSeller || "TODOS"} onChange={value => setPartsSeller(value === "TODOS" ? "" : value)} placeholder="Todos" width="w-full" options={[{ value: "TODOS", label: "Todos" }, ...partsSellerOptions.map(value => ({ value, label: partsSellerName(value) }))]} />
+          <FilterSelect label="Vendedor" value={partsSeller || "TODOS"} onChange={value => setPartsSeller(value === "TODOS" ? "" : value)} placeholder="Todos" width="w-full" options={[{ value: "TODOS", label: "Todos" }, ...[...new Set([...partsSellerOptions, partsSeller].filter(Boolean))].map(value => ({ value, label: partsSellerName(value) }))]} />
         </>}
       </>}>
         <FilterCustom label="Período rápido" width="w-[190px]"><select value={activeDatePreset} onChange={(event) => applyDatePreset(event.target.value)} className="h-8 w-full rounded-md border border-input bg-background px-2 text-[12px]"><option value="">Personalizado</option>{datePresets.map((preset) => <option key={preset.key} value={preset.key}>{preset.label}</option>)}</select></FilterCustom>
         <FilterDate label="Desde" value={desde} onChange={setDesde} max={hasta} /><FilterDate label="Hasta" value={hasta} onChange={setHasta} min={desde} />
         <PeriodSelector value={periodMode} onChange={setPeriodMode} disabledModes={disabledGranularities} />
         <FilterSelect label="Sucursal" value={sucursal} onChange={setSucursal} placeholder="Todas" options={[{ value: "TODAS", label: "Todas" }, ...SUCURSALES.map((value) => ({ value, label: value }))]} />
+        {area === "repuestos" && (
+          <FilterCustom label="Facturado en OS" width="w-[132px]">
+            <div className="flex h-9 items-center px-1 max-sm:h-11">
+              <Switch aria-label="Facturado en OS" checked={includePartsInOs} onCheckedChange={setIncludePartsInOs} className="relative before:absolute before:-inset-3 before:content-['']" />
+            </div>
+          </FilterCustom>
+        )}
       </FiltersBar>
       <SalesMobileTabs selectedPeriod={selectedPeriod} desde={explorerRange.desde} hasta={explorerRange.hasta} onClear={() => setSelectedPeriod(null)} />
       {area === "servicios" && machineOptionsError && <p role="alert" className="text-xs text-destructive">{machineOptionsError}</p>}
       {area === "repuestos" && partsOptionsError && <p role="alert" className="text-xs text-destructive">{partsOptionsError}</p>}
-      {area === "repuestos" ? <RepuestosVentas desde={desde} hasta={hasta} sucursal={sucursal} buscar={buscar} marca={partsBrand} vendedor={partsSeller} periodMode={periodMode} selectedPeriod={selectedPeriod} onSelectPeriod={setSelectedPeriod} /> : error ? <ErrorState description={error} onRetry={() => void load()} /> : <>
+      {area === "repuestos" ? <RepuestosVentas desde={desde} hasta={hasta} sucursal={sucursal} buscar={buscar} marca={partsBrand} vendedor={partsSeller} includeInOs={includePartsInOs} periodMode={periodMode} selectedPeriod={selectedPeriod} onSelectPeriod={setSelectedPeriod} /> : error ? <ErrorState description={error} onRetry={() => void load()} /> : <>
         {mobile.active ? <SalesMobileSummary billing={loading || !summary ? "—" : usd.format(summary.total)} quantityLabel={area === "servicios" ? "OS" : "Unidades"} quantityTitle={area === "servicios" ? "Órdenes de servicio" : "Unidades netas"} quantity={loading || !summary ? "—" : (area === "servicios" ? serviciosSummary?.ordenes ?? 0 : maquinasData?.resumen.netas ?? 0).toLocaleString("es-PY")} clients={loading || !summary ? "—" : summary.clientes.toLocaleString("es-PY")} /> :
           <KpiStrip><KpiItem label={SALES_LABELS.netRevenue} value={loading || !summary ? "—" : usd.format(summary?.total ?? 0)} icon={<Receipt />} /><KpiItem label={area === "servicios" ? "Órdenes de servicio" : area === "maquinas" ? "Unidades netas" : "Facturas"} value={loading || !summary ? "—" : (area === "servicios" ? serviciosSummary?.ordenes ?? 0 : area === "maquinas" ? maquinasData?.resumen.netas ?? 0 : data?.facturas ?? 0).toLocaleString("es-PY")} icon={<FileText />} /><KpiItem label={area === "maquinas" ? "Clientes facturados" : "Clientes"} value={loading || !summary ? "—" : (summary?.clientes ?? 0).toLocaleString("es-PY")} icon={<Users />} /><KpiItem label={area === "servicios" ? "Promedio por OS" : area === "maquinas" ? "Promedio por unidad neta" : "Promedio por factura"} value={loading || !summary ? "—" : usd.format(averageValue)} /></KpiStrip>}
         <SalesMobileAverage label={area === "servicios" ? "Promedio por OS · rango general" : "Promedio por unidad neta · rango general"} value={loading || !summary ? "—" : usd.format(averageValue)} />

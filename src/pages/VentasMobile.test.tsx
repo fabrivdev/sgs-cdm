@@ -59,6 +59,24 @@ describe("selected mobile Sales composition", () => {
     expect(await screen.findByRole("table")).toBeInTheDocument();
   });
 
+  it("starts with direct parts sales and clears the optional OS filter", async () => {
+    setup("repuestos");
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: "Más filtros" }));
+    const panel = await screen.findByRole("dialog", { name: "Filtros" });
+    const toggle = within(panel).getByRole("switch", { name: "Facturado en OS" });
+    expect(toggle).not.toBeChecked();
+    expect(rpc).not.toHaveBeenCalledWith("ventas_repuestos_panorama_con_os_v1", expect.anything());
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith("ventas_repuestos_panorama_con_os_v1", expect.anything()));
+    expect(rpc).toHaveBeenCalledWith("ventas_repuestos_listado_con_os_v1", expect.objectContaining({ p_vista: "vendedores" }));
+    fireEvent.click(within(panel).getByRole("button", { name: /Limpiar/ }));
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(within(panel).getByRole("button", { name: "Aplicar" }));
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+  });
+
   it.each(["maquinas", "servicios", "repuestos"] as const)("%s opens directly on periods, with three visible indicators and no disclosure", async area => {
     setup(area);
     await screen.findByRole("button", { name: /ago.*2026/ });

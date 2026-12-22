@@ -26,9 +26,9 @@ function mockRpc() {
        : args.p_vista === "detalle" ? detail : { ...detail, filas: [{ ...summary, id: "g1", cliente: "Cliente A", vendedor: "000007 - CARLOS JAVIER BENITEZ ZARZA", codigo: "REP1", codigo_fabricante: "FAB1", descripcion: "Rodamiento", marca: "CLAAS", abc: "A", anterior: 50, ultima: "2026-08-10" }] },
   }) }));
 }
-function Harness({ desde = "2026-01-01", hasta = "2026-09-15", marca = "", vendedor = "" }: { desde?: string; hasta?: string; marca?: string; vendedor?: string }) {
+function Harness({ desde = "2026-01-01", hasta = "2026-09-15", marca = "", vendedor = "", includeInOs = false }: { desde?: string; hasta?: string; marca?: string; vendedor?: string; includeInOs?: boolean }) {
   const [selected, setSelected] = useState<string | null>(null);
-  return <RepuestosVentas desde={desde} hasta={hasta} sucursal="TODAS" buscar="" marca={marca} vendedor={vendedor} periodMode="mes" selectedPeriod={selected} onSelectPeriod={setSelected} />;
+  return <RepuestosVentas desde={desde} hasta={hasta} sucursal="TODAS" buscar="" marca={marca} vendedor={vendedor} includeInOs={includeInOs} periodMode="mes" selectedPeriod={selected} onSelectPeriod={setSelected} />;
 }
 function setup(props?: { desde?: string; hasta?: string; marca?: string; vendedor?: string }) {
   mockRpc();
@@ -95,22 +95,24 @@ describe("Ventas de Repuestos", () => {
     expect(screen.getByText("Total del período")).toBeInTheDocument();
     expect(within(tables[0]).getAllByRole("row")).toHaveLength(3); // Cabecera, período y total.
   });
-  it("aplica Marca y Vendedor antes de panorama, listados paginados y exportación", async () => {
+  it.each([false, true])("aplica Marca, Vendedor y el alcance OS (%s) en panorama, detalle y exportación", async includeInOs => {
     mockRpc();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-    render(<QueryClientProvider client={client}><SalesSectionExportsProvider><SalesSectionExportMenu/><Harness marca="CLAAS" vendedor="CARLOS BENITEZ" /></SalesSectionExportsProvider></QueryClientProvider>);
+    render(<QueryClientProvider client={client}><SalesSectionExportsProvider><SalesSectionExportMenu/><Harness marca="CLAAS" vendedor="CARLOS BENITEZ" includeInOs={includeInOs} /></SalesSectionExportsProvider></QueryClientProvider>);
+    const panorama = includeInOs ? "ventas_repuestos_panorama_con_os_v1" : "ventas_repuestos_panorama_filtros_v1";
+    const listado = includeInOs ? "ventas_repuestos_listado_con_os_v1" : "ventas_repuestos_listado_filtros_v1";
     await screen.findByText("CLAAS");
-    expect(rpc).toHaveBeenCalledWith("ventas_repuestos_panorama_filtros_v1", expect.objectContaining({
+    expect(rpc).toHaveBeenCalledWith(panorama, expect.objectContaining({
       p_marca: "CLAAS", p_vendedor: "CARLOS BENITEZ",
     }));
     fireEvent.click(screen.getByRole("button", { name: "Detalle" }));
     await screen.findByText("REP2");
-    expect(rpc).toHaveBeenCalledWith("ventas_repuestos_listado_filtros_v1", expect.objectContaining({
+    expect(rpc).toHaveBeenCalledWith(listado, expect.objectContaining({
       p_marca: "CLAAS", p_vendedor: "CARLOS BENITEZ", p_vista: "detalle", p_pagina: 1,
     }));
     fireEvent.keyDown(screen.getByRole("button", { name: "Acciones de la sección" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Exportar Detalle" }));
-    await waitFor(() => expect(rpc).toHaveBeenCalledWith("ventas_repuestos_listado_filtros_v1", expect.objectContaining({
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith(listado, expect.objectContaining({
       p_marca: "CLAAS", p_vendedor: "CARLOS BENITEZ", p_vista: "detalle", p_exportar: true,
     })));
   });

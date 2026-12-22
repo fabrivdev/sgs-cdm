@@ -28,7 +28,7 @@ import { useSalesSectionExport } from "./SalesSectionExports";
 import { SalesSortButton } from "./SalesTableControls";
 import type { SalesColumn, SalesSort } from "./salesTableInteraction";
 
-type Filters = { desde: string; hasta: string; sucursal: string; buscar: string; marca: string; vendedor: string };
+type Filters = { desde: string; hasta: string; sucursal: string; buscar: string; marca: string; vendedor: string; includeInOs?: boolean };
 export type PartsMetrics = {
   facturado: number; ventas: number; notas_credito: number; clientes: number;
   documentos: number; documentos_nc: number; lineas: number; unidades_netas: number | null;
@@ -66,7 +66,7 @@ function params(filters: Filters) {
   return { p_desde: filters.desde, p_hasta: filters.hasta, p_sucursal: filters.sucursal === "TODAS" ? null : filters.sucursal, p_buscar: filters.buscar.trim() || null };
 }
 function hasAdvancedFilters(filters: Filters) {
-  return Boolean(filters.marca || filters.vendedor);
+  return Boolean(filters.marca || filters.vendedor || filters.includeInOs);
 }
 function reportParams(filters: Filters) {
   return {
@@ -87,7 +87,8 @@ async function rpc<T>(name: string, args: Record<string, unknown>, signal: Abort
 }
 function useOverview(filters: Filters, mode: PeriodMode) {
   const filtered = hasAdvancedFilters(filters);
-  const name = filtered ? "ventas_repuestos_panorama_filtros_v1" : "ventas_repuestos_panorama_v2";
+  const name = filters.includeInOs ? "ventas_repuestos_panorama_con_os_v1"
+    : filtered ? "ventas_repuestos_panorama_filtros_v1" : "ventas_repuestos_panorama_v2";
   const args = filtered ? reportParams(filters) : params(filters);
   return useQuery({ queryKey: [name, args, mode],
     queryFn: ({ signal }) => rpc<PartsOverview>(name, { ...args, p_agrupacion: mode }, signal),
@@ -214,7 +215,8 @@ function Listing({ filters, view }: { filters: Filters; view: "vendedores" | "cl
   const toggleSort = (key: string) => setSort(prev => ({ key, direction: prev.key === key && prev.direction === "asc" ? "desc" : "asc" }));
   const columns = listingColumns(view, 0);
   const filtered = hasAdvancedFilters(filters);
-  const reportName = filtered ? "ventas_repuestos_listado_filtros_v1" : "ventas_repuestos_listado_v3";
+  const reportName = filters.includeInOs ? "ventas_repuestos_listado_con_os_v1"
+    : filtered ? "ventas_repuestos_listado_filtros_v1" : "ventas_repuestos_listado_v3";
   const reportArgs = filtered ? reportParams(filters) : params(filters);
   const exportController = useRef<AbortController | null>(null);
   useEffect(() => () => exportController.current?.abort(), []);
@@ -266,17 +268,17 @@ function Listing({ filters, view }: { filters: Filters; view: "vendedores" | "cl
     </tbody>
   </Table></div>;
 }
-export function RepuestosVentas({ desde, hasta, sucursal, buscar, marca, vendedor, periodMode, selectedPeriod, onSelectPeriod }: Filters & {
+export function RepuestosVentas({ desde, hasta, sucursal, buscar, marca, vendedor, includeInOs = false, periodMode, selectedPeriod, onSelectPeriod }: Filters & {
   periodMode: PeriodMode; selectedPeriod: string | null; onSelectPeriod: (value: string | null) => void;
 }) {
-  const filters = { desde, hasta, sucursal, buscar, marca, vendedor };
+  const filters = { desde, hasta, sucursal, buscar, marca, vendedor, includeInOs };
   const range = partsRange(filters, selectedPeriod, periodMode);
   const focused = { ...filters, ...range };
   const panorama = useOverview(filters, periodMode);
   const overview = useOverview(focused, periodMode); // Misma clave sin selección: React Query comparte la petición.
   const mobile = useSalesMobile();
   const [view, setView] = useSalesExplorerView<View>("resumen", "detalle");
-  useEffect(() => { onSelectPeriod(null); }, [buscar, marca, onSelectPeriod, vendedor]);
+  useEffect(() => { onSelectPeriod(null); }, [buscar, includeInOs, marca, onSelectPeriod, vendedor]);
   const history = useQuery({ queryKey: ["ventas-repuestos-estado-historico"],
     queryFn: ({ signal }) => rpc<{ cargado: boolean; notas_credito_verificadas: boolean }>("ventas_repuestos_estado_historico_v1", {}, signal),
     enabled: validRange(filters), retry: false, staleTime: 60_000, refetchOnWindowFocus: false });

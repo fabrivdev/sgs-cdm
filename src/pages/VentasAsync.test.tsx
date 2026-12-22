@@ -1,4 +1,5 @@
 import { StrictMode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MaquinasDashboardResponse } from "@/components/ventas/MaquinasVentas";
@@ -51,6 +52,7 @@ beforeEach(() => {
   requests = [];
   viewport.mobile = true;
   rpc.mockImplementation((name: string, params: {p_agrupacion?:string}) => {
+    if (name === "ventas_repuestos_ultima_actualizacion_v1") return { abortSignal: () => Promise.resolve({ data: null, error: null }) };
     if (name !== "ventas_maquinas_dashboard_filtros_v2") return Promise.resolve({ data: [], error: null });
     if (params.p_agrupacion === "dia") return Promise.resolve({data:{periodos:[]},error:null});
     const request = deferred();
@@ -74,7 +76,7 @@ describe("Ventas machine request ownership", () => {
   });
 
   it("offers actual secondary filters in Ventas de Repuestos instead of only repeating the toolbar", () => {
-    render(<Ventas area="repuestos" />);
+    render(<QueryClientProvider client={new QueryClient()}><Ventas area="repuestos" /></QueryClientProvider>);
     const trigger = screen.getByRole("button", { name: "Más filtros" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(trigger);
