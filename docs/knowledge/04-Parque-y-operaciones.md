@@ -1,5 +1,7 @@
 # Parque y operaciones
 
+La columna **Entrega** de Operaciones muestra un check por unidad cuando Logística confirma su envío en Aprobaciones o un administrador registra la fecha de un envío anterior con su respaldo. La máquina sigue visible bajo **Facturación → Pendientes** hasta que se confirme su factura. La descripción del check indica cómo se registró el envío.
+
 ## Pendientes de entrega
 
 Operaciones permite registrar un pendiente por adicional o tarea desde la pestaña Pendientes de cada NP. La bandeja agrupa todos los pedidos y permite buscar por NP, cliente, pendiente, próxima acción o responsable, y consultar los abiertos, propios, en riesgo o resueltos. Requiere acceso a Parque y Operaciones. Solo editan el creador, el responsable o quien puede gestionar el flujo de maquinaria. Cada guardado conserva un registro con actor, fecha y situación. Las NP anuladas conservan su historial y salen de la bandeja y de los avisos. Una NP con historial de pendientes requiere anulación en lugar de eliminación física.

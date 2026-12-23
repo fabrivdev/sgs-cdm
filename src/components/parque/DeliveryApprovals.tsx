@@ -12,7 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { supabase } from "@/integrations/supabase/client";
 import { deliveryTaskDate } from "@/lib/machineDeliveryTasks";
-import { useConfirmDeliveryDispatch } from "@/lib/machineDeliveryDispatch";
+import { operationDispatchKey, useConfirmDeliveryDispatch } from "@/lib/machineDeliveryDispatch";
 import { cn } from "@/lib/utils";
 import { DeliveryDocumentation, DocumentationSummary, type ApprovedDocumentation, type DeliveryDocumentationData, type DeliverySale } from "./DeliveryDocumentation";
 
@@ -26,8 +26,9 @@ const logisticsStep = { id: "logistica", label: "Logística", icon: Truck } as c
 const progressSteps = [...deliverySteps, logisticsStep];
 type Step = typeof deliverySteps[number]["id"];
 type Action = Step | "devolver" | "responsable" | "comentario" | "enviada" | "regularizacion";
-export type DeliveryChecks = Record<Step, "listo" | "pendiente" | "bloqueado">;
-type ControlDates = Partial<Record<Step,string>>;
+type CheckStatus = "listo" | "pendiente" | "bloqueado";
+export type DeliveryChecks = Record<Step, CheckStatus> & { logistica?: CheckStatus };
+type ControlDates = Partial<Record<Step | "logistica",string>>;
 type ActionData = Record<string, string | string[] | ControlDates | DeliveryDocumentationData>;
 export type DeliveryOrder = {
   id: string; np: string; cliente: string | null; modelos: string; unidades: number;
@@ -70,14 +71,14 @@ const checkTone = {
   bloqueado: "border-amber-400/60 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300",
 };
 
-function logisticsStatus(operation: DeliveryChecks["gerencia"], sentAt: string | null, delivered: boolean) {
-  if (sentAt) return "listo";
+function logisticsStatus(checks: DeliveryChecks, sentAt: string | null, delivered: boolean) {
+  if (sentAt || checks.logistica === "listo") return "listo";
   if (delivered) return "sin_registro";
-  return operation === "listo" ? "pendiente" : "bloqueado";
+  return checks.gerencia === "listo" ? "pendiente" : "bloqueado";
 }
 
 export function getDeliveryProgress(checks: DeliveryChecks, sentAt: string | null) {
-  const done = deliverySteps.filter(step => checks[step.id] === "listo").length + Number(Boolean(sentAt));
+  const done = deliverySteps.filter(step => checks[step.id] === "listo").length + Number(Boolean(sentAt) || checks.logistica === "listo");
   return { done, total: progressSteps.length };
 }
 
@@ -90,8 +91,10 @@ export function DeliveryProgress({ checks, sentAt, delivered, strip }: {
     aria-label={`${done} de ${total} controles listos`}>
     <div className="grid flex-1 grid-cols-5 gap-0.5 max-sm:w-full sm:gap-1">
       {progressSteps.map(({id, label, icon: Icon}) => {
-        const status = id === "logistica" ? logisticsStatus(checks.gerencia, sentAt, delivered) : checks[id];
-        return <span key={id} title={label + " · " + (status === "sin_registro" ? "Sin registro de envío" : checkNames[status])}
+        const status = id === "logistica" ? logisticsStatus(checks, sentAt, delivered) : checks[id];
+        const statusLabel = status === "sin_registro" ? "Sin registro de envío" :
+          id === "logistica" && status === "listo" && !sentAt ? "Regularizado" : checkNames[status];
+        return <span key={id} title={label + " · " + statusLabel}
           className={cn("grid h-1.5 place-items-center rounded-sm border sm:h-6",
             checkTone[status === "sin_registro" || strip && status === "bloqueado" ? "pendiente" : status],
             strip && "h-2 rounded-full sm:h-2")}>
@@ -186,12 +189,12 @@ function AdminControl({ order, busy, save }: {
   </section>;
 }
 
-function RegularizePreviousDelivery({ checks, deliveredOn, busy, save }: {
-  checks: DeliveryChecks; deliveredOn: string; busy: boolean; save: (action: Action,data: ActionData) => void;
+function RegularizePreviousDelivery({ checks, sentAt, deliveredOn, busy, save }: {
+  checks: DeliveryChecks; sentAt: string | null; deliveredOn: string; busy: boolean; save: (action: Action,data: ActionData) => void;
 }) {
   const [dates,setDates] = useState<ControlDates>({});
   const [reason,setReason] = useState("");
-  const missing = deliverySteps.filter(step=>checks[step.id]!=="listo");
+  const missing = progressSteps.filter(step=>checks[step.id]!=="listo" && (step.id!=="logistica" || !sentAt));
   if (!missing.length) return null;
   const selectedDates = Object.fromEntries(missing.flatMap(({id})=>dates[id] ? [[id,dates[id]]] : []));
   return <Collapsible className="rounded-lg border bg-card p-3">
@@ -206,7 +209,7 @@ function RegularizePreviousDelivery({ checks, deliveredOn, busy, save }: {
       <p className="text-xs text-muted-foreground">Indicá la fecha en que se completó cada control fuera de SIG.</p>
       <div className="grid gap-2 sm:grid-cols-2">
         {missing.map(({id,label})=><label key={id} className="space-y-1 text-xs font-medium">
-          <span>{id==="comercial" ? "Confirmación de la fecha de entrega" : label}</span>
+          <span>{id==="comercial" ? "Confirmación de la fecha de entrega" : id==="logistica" ? "Fecha real de envío (Logística)" : label}</span>
           <Input type="date" className="min-w-0" max={deliveredOn} value={dates[id] ?? ""}
             onChange={event=>setDates(previous=>({...previous,[id]:event.target.value}))} />
         </label>)}
@@ -245,7 +248,8 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly, onMobil
   const mentionPicker = <MentionPicker unitId={order.id} selected={mentions} onChange={setMentions} />;
   const documentationNote = <>{note}{mentionPicker}</>;
   const { done, total } = getDeliveryProgress(order.controles, order.enviado_en);
-  const dispatchStatus = logisticsStatus(order.controles.gerencia, order.enviado_en, readOnly);
+  const dispatchStatus = logisticsStatus(order.controles, order.enviado_en, readOnly);
+  const regularizedDispatch = order.regularizaciones?.logistica;
   const phoneEditorOpen = Boolean(phone && editingStep && !readOnly && !editingSettings && active && order.acciones[active.id]);
   useEffect(() => {
     onMobileEditingChange?.(phoneEditorOpen);
@@ -332,14 +336,17 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly, onMobil
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium">Logística</span>
-          <span className="block break-words text-xs text-muted-foreground">ÁNGELA KNORST</span>
+          <span className="block break-words text-xs text-muted-foreground">
+            ÁNGELA KNORST{regularizedDispatch && ` · Fuera de SIG · ${deliveryTaskDate(regularizedDispatch)}`}
+          </span>
         </span>
         {!readOnly && order.puede_enviar && dispatchStatus === "pendiente"
           ? <Button type="button" size="sm" className="max-sm:min-h-11" onClick={() => dispatch.mutate(order.id)} disabled={dispatch.isPending}>
               <Check aria-hidden="true" />Confirmar envío
             </Button>
           : <Badge variant="outline" className={cn("shrink-0 text-[11px]", checkTone[dispatchStatus === "sin_registro" ? "pendiente" : dispatchStatus])}>
-              {dispatchStatus === "listo" ? "Enviado" : dispatchStatus === "sin_registro" ? "Sin registro" : checkNames[dispatchStatus]}
+              {dispatchStatus === "listo" ? (regularizedDispatch ? "Regularizado" : "Enviado") :
+                dispatchStatus === "sin_registro" ? "Sin registro" : checkNames[dispatchStatus]}
             </Badge>}
       </div>
       </div>
@@ -355,7 +362,7 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly, onMobil
     </div>}
     {!phone && controlForm}
     {readOnly && order.personas.admin && order.regularizar_hasta &&
-      <RegularizePreviousDelivery checks={order.controles} deliveredOn={order.regularizar_hasta} busy={busy} save={save} />}
+      <RegularizePreviousDelivery checks={order.controles} sentAt={order.enviado_en} deliveredOn={order.regularizar_hasta} busy={busy} save={save} />}
     {order.documentacion && <DocumentationSummary documentation={order.documentacion} />}
     <Collapsible className="rounded-lg border bg-card" onOpenChange={open => {
       if (open) setCommentStep(chosen ?? (order.etapa === "autorizada" ? "logistica" : order.etapa));
@@ -431,6 +438,7 @@ export function DeliveryApprovals({ unitId, editingSettings = false, readOnly = 
       client.setQueryData(key,updated);
       void client.invalidateQueries({queryKey:["machine-delivery-physical-unit"]});
       void client.invalidateQueries({queryKey:["machine-delivery-units-inbox"]});
+      if (input.action === "regularizacion") void client.invalidateQueries({queryKey:operationDispatchKey});
       toast.success(input.action === "comentario" ? "Observación guardada" : input.action === "gerencia" ? "Entrega autorizada · Logística avisada"
         : input.action === "regularizacion" ? "Entrega regularizada" : "Control actualizado");
       if (editingSettings) onSettingsSaved?.();

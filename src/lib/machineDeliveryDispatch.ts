@@ -10,6 +10,7 @@ const rpc = supabase.rpc.bind(supabase) as unknown as
     PromiseLike<{ data: DeliveryDispatchAlert[] | null; error: Error | null }>;
 
 const alertKey = ["machine-delivery-dispatch-alerts"];
+export const operationDispatchKey = ["machine-operations-confirmed-dispatch"] as const;
 
 export function useDeliveryDispatchAlerts(userId: string | undefined) {
   const client = useQueryClient();
@@ -44,6 +45,7 @@ export function useConfirmDeliveryDispatch() {
       void client.invalidateQueries({ queryKey: ["machine-delivery-unit-approval"] });
       void client.invalidateQueries({ queryKey: ["machine-delivery-units-inbox"] });
       void client.invalidateQueries({ queryKey: ["machine-delivery-physical-unit"] });
+      void client.invalidateQueries({ queryKey: operationDispatchKey });
       toast.success("Envío registrado");
     },
     onError: error => toast.error(error.message),

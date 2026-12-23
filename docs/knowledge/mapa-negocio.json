@@ -2929,6 +2929,7 @@
       "description": "Teléfono: NP/cliente agrupados y estados facturación/entrega independientes; columnas previas en tablet/escritorio. Pedidos por líneas/unidades en lista compacta única; USD con $, otras monedas sin conversión. Documentos conserva una NP y varios PDF, pero Facturado se calcula por unidad a partir de una venta canónica coincidente por chasis; el documento y la cabecera no se propagan a máquinas hermanas. El detalle distingue facturación parcial y presenta como acordado el importe legado de una unidad pendiente, aunque la importación lo hubiera guardado como valor facturado. Campos secundarios en Ver pedido y Excel completo. Conserva comerciales, clientes, asignaciones y estados físicos/comerciales. Consulta confirmada por lotes; ante error conserva filas con estado No disponible, KPI desconocidos, exportación bloqueada y reintento. El detalle reutiliza la respuesta de lista solo con cobertura completa.",
       "sources": [
         "src/pages/MaquinariaOperaciones.tsx",
+        "supabase/migrations/20261223130000_machine_operations_dispatch_confirmation.sql",
         "src/components/parque/DeliveryTasks.tsx",
         "src/components/NotificationsPanel.tsx",
         "supabase/migrations/20261221150000_delivery_task_personal_status.sql",

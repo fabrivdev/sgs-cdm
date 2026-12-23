@@ -157,7 +157,7 @@ it("regulariza solo los controles con fecha y los muestra en el historial de la 
   };
   const detail = {
     ...unit, version: null, disponible: false, historial: [],
-    controles: { comercial: "listo", documentos: "pendiente", servicios: "pendiente", gerencia: "listo" },
+    controles: { comercial: "listo", documentos: "pendiente", servicios: "listo", gerencia: "listo", logistica: "pendiente" },
     acciones: { comercial: false, documentos: false, servicios: false, gerencia: false },
     personas: { admin: true, comercial: { nombre: "Administración" }, documentos: { nombre: "Administración" },
       servicios: { nombre: "Juliana Beck" }, gerencia: { nombre: "Diego Barreiro" } },
@@ -168,8 +168,8 @@ it("regulariza solo los controles con fecha y los muestra en el historial de la 
     if (name === "maquinaria_ver_entrega_fisica") return { data: unit };
     if (name === "maquinaria_ver_aprobacion_maquina") return { data: detail };
     if (name === "maquinaria_regularizar_entrega_anterior") return { data: {
-      ...detail, controles: { ...detail.controles, documentos: "listo" },
-      regularizaciones: { documentos: "2026-06-10" },
+      ...detail, controles: { ...detail.controles, documentos: "listo", logistica: "listo" },
+      regularizaciones: { documentos: "2026-06-10", logistica: "2026-06-14" },
       historial: [{ id: 1, accion: "regularizacion", etapa: "documentos", actor: "Administrador",
         fecha: "2026-06-16T12:00:00Z", fecha_control: "2026-06-10", motivo: "Acta revisada", menciones: [] }],
     } };
@@ -184,10 +184,13 @@ it("regulariza solo los controles con fecha y los muestra en el historial de la 
   expect(within(panel).queryByText("Pendiente de despacho")).toBeNull();
   expect(within(panel).queryByRole("button", { name: "Confirmar envío" })).toBeNull();
   fireEvent.change(within(panel).getByLabelText("Financiero"), { target: { value: "2026-06-10" } });
+  fireEvent.change(within(panel).getByLabelText("Fecha real de envío (Logística)"), { target: { value: "2026-06-14" } });
   fireEvent.change(within(panel).getByLabelText("Respaldo de los controles"), { target: { value: "Acta revisada" } });
   fireEvent.click(within(panel).getByRole("button", { name: "Guardar regularización" }));
   expect(await within(panel).findByText("Confirmado fuera de SIG · Financiero · Administrador")).toBeTruthy();
+  expect(within(panel).getByText("5 de 5 listos")).toBeTruthy();
+  expect(within(panel).getByText("Regularizado")).toBeTruthy();
   expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_regularizar_entrega_anterior", {
-    p_unidad: "u1", p_fechas: { documentos: "2026-06-10" }, p_motivo: "Acta revisada",
+    p_unidad: "u1", p_fechas: { documentos: "2026-06-10", logistica: "2026-06-14" }, p_motivo: "Acta revisada",
   });
 });

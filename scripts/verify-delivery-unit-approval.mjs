@@ -383,6 +383,21 @@ try {
   assert.equal(delivered.facturada,false);
   assert.equal((await billingMonth(pendingUnit))[0].mes,"2099-06-01");
   assert.equal((await rows("SELECT count(*)::int AS total FROM public.maquinaria_entrega_interaccion WHERE unidad_id=$1 AND documentacion IS NOT NULL",[pendingUnit]))[0].total,1);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261223130000_machine_operations_dispatch_confirmation.sql",import.meta.url),"utf8"));
+  const operationsDispatch = (units) => rows("SELECT * FROM public.maquinaria_unidades_despachadas_operaciones($1)", [units]);
+  assert.deepEqual(await operationsDispatch([ready,transit,pendingUnit]),[{unidad_id:ready,regularizado:false}]);
+  assert.deepEqual(await operationsDispatch([transit,pendingUnit]),[]);
+  assert.equal((await stage(historical)).controles.logistica,"pendiente");
+  await assert.rejects(regularize(historical,{logistica:"2026-06-16"}),/igual o anterior/);
+  const historicalDispatch = await regularize(historical,{logistica:"2026-06-14"});
+  assert.ok(Object.values(historicalDispatch.controles).every(control=>control==="listo"));
+  assert.equal(historicalDispatch.enviado_en,null);
+  assert.equal(historicalDispatch.regularizaciones.logistica,"2026-06-14");
+  assert.equal((await inbox("entregadas")).find(row=>row.id===historical).controles.logistica,"listo");
+  assert.deepEqual(await operationsDispatch([historical]),[{unidad_id:historical,regularizado:true}]);
+  await assert.rejects(regularize(historical,{logistica:"2026-06-14"}),/ya está completo/);
+  await as(coordinatorUser);
+  await assert.rejects(operationsDispatch([ready]),/Sin acceso a Operaciones/);
   console.log("Verificados los controles por unidad, el checklist de Documentación y la facturación posterior a la entrega.");
 } catch (error) {
   console.error(error.message, error.code ?? '', error.where ?? '', error.position ?? '');

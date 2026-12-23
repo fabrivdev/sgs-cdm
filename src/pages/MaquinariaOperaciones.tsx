@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Eye, FileCheck2, FileText, Info, LoaderCircle, MoreVertical, Paperclip, PackageCheck, Pencil, Plus, RotateCcw, Save, Ship, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { AlertTriangle, CircleCheck, Eye, FileCheck2, FileText, Info, LoaderCircle, MoreVertical, Paperclip, PackageCheck, Pencil, Plus, RotateCcw, Save, Ship, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -12,6 +12,7 @@ import { CancelMachineOrderDialog } from '@/components/parque/CancelMachineOrder
 import { DeliveryTasks } from "@/components/parque/DeliveryTasks";
 import { SaleInvoiceButton, type SaleInvoiceLink } from "@/components/parque/SaleInvoiceButton";
 import { deliveryTaskKey } from "@/lib/machineDeliveryTasks";
+import { operationDispatchKey } from "@/lib/machineDeliveryDispatch";
 import { useSectionTable } from "@/components/exports/useSectionTable";
 import { SectionActionsMenu } from "@/components/exports/SectionActionsMenu";
 import type { SalesColumn, SalesSort } from "@/components/ventas/salesTableInteraction";
@@ -798,6 +799,7 @@ function OperationsNavigation({ pending }: { pending: boolean }) {
 
 export default function MaquinariaOperaciones() {
   const modelCatalog = useMachineCatalog();
+  const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -886,6 +888,23 @@ export default function MaquinariaOperaciones() {
     enabled: !importsView && unitIds.length > 0,
     queryFn: () => fetchConfirmedBillingUnitIds(unitIds),
     retry: false,
+  });
+  const dispatchQuery = useQuery({
+    queryKey: [...operationDispatchKey, user?.id, unitIds],
+    enabled: Boolean(user?.id) && !importsView && unitIds.length > 0,
+    refetchInterval: 30_000,
+    retry: false,
+    queryFn: async () => {
+      const confirmed = new Map<string, boolean>();
+      for (let offset = 0; offset < unitIds.length; offset += 200) {
+        const { data, error } = await db.rpc("maquinaria_unidades_despachadas_operaciones", {
+          p_unidad_ids: unitIds.slice(offset, offset + 200),
+        });
+        if (error) throw error;
+        for (const row of data ?? []) if (row.unidad_id) confirmed.set(row.unidad_id, row.regularizado === true);
+      }
+      return confirmed;
+    },
   });
 
   // "En stock" exige prueba real: el chasis de la unidad tiene que existir
@@ -1162,7 +1181,7 @@ export default function MaquinariaOperaciones() {
         <div className="overflow-hidden">
           {operationsQuery.isLoading ? <div className="p-8 text-center text-[13px] text-muted-foreground">Cargando…</div> :
             importsView ? <ImportsTable rows={list.ordered as ImportRow[]} sort={list.sort} heading={list.heading} onSelect={setSelectedImport} /> :
-              <OrdersTable rows={list.ordered as OrderRow[]} sort={list.sort} heading={list.heading} onSelect={(row) => setSelected(row.operacion_id)} entregaByUnitId={entregaByUnitId} confirmedBillingUnitIds={confirmedBillingUnitIds} billingLookupStatus={billingLookupStatus} estadoByOperacionId={estadoByOperacionId} stockChasisSet={stockChasisSet} />}
+              <OrdersTable rows={list.ordered as OrderRow[]} sort={list.sort} heading={list.heading} onSelect={(row) => setSelected(row.operacion_id)} entregaByUnitId={entregaByUnitId} confirmedBillingUnitIds={confirmedBillingUnitIds} dispatchedUnitIds={dispatchQuery.data} billingLookupStatus={billingLookupStatus} estadoByOperacionId={estadoByOperacionId} stockChasisSet={stockChasisSet} />}
         </div>
         {!rows.length && !operationsQuery.isLoading && <div className="p-10 text-center text-[12px] text-muted-foreground">No hay {importsView ? "importaciones" : "líneas"} con estos filtros.</div>}
       </>}
@@ -1190,7 +1209,15 @@ export default function MaquinariaOperaciones() {
   </main>;
 }
 
-export function OrdersTable({ rows, heading, sort, onSelect, entregaByUnitId, confirmedBillingUnitIds, billingLookupStatus = "ready", estadoByOperacionId, stockChasisSet }: { rows: OrderRow[]; heading: (key: string) => React.ReactNode; sort?: SalesSort; onSelect: (row: OrderRow) => void; entregaByUnitId?: Map<string, { estado: string; chasis: string | null }>; confirmedBillingUnitIds?: Set<string>; billingLookupStatus?: BillingLookupStatus; estadoByOperacionId?: Map<string, string>; stockChasisSet?: Set<string> }) {
+function DispatchCheck({ regularized }: { regularized?: boolean }) {
+  const label = regularized ? "Envío regularizado" : "Envío confirmado por Logística";
+  return <span role="img" aria-label={label} title={label}
+    className="inline-flex shrink-0 text-emerald-700 dark:text-emerald-400">
+    <CircleCheck className="size-4" aria-hidden="true" />
+  </span>;
+}
+
+export function OrdersTable({ rows, heading, sort, onSelect, entregaByUnitId, confirmedBillingUnitIds, dispatchedUnitIds, billingLookupStatus = "ready", estadoByOperacionId, stockChasisSet }: { rows: OrderRow[]; heading: (key: string) => React.ReactNode; sort?: SalesSort; onSelect: (row: OrderRow) => void; entregaByUnitId?: Map<string, { estado: string; chasis: string | null }>; confirmedBillingUnitIds?: Set<string>; dispatchedUnitIds?: Map<string, boolean>; billingLookupStatus?: BillingLookupStatus; estadoByOperacionId?: Map<string, string>; stockChasisSet?: Set<string> }) {
   const [mobileState, setMobileState] = useState("facturacion");
   const billing=(row:OrderRow)=>orderBillingState(row,entregaByUnitId?.get(row.id)?.estado,billingLookupStatus==="ready"?(confirmedBillingUnitIds?.has(row.id)??false):undefined);
   const delivery=(row:OrderRow)=>{const unit=entregaByUnitId?.get(row.id);return entregaStateFromUnit(unit?.estado,unit?.chasis,row.marca,estadoByOperacionId?.get(row.operacion_id),stockChasisSet,row.es_historico,billing(row) === "COMPLETADO");};
@@ -1227,11 +1254,21 @@ export function OrdersTable({ rows, heading, sort, onSelect, entregaByUnitId, co
     const text=value(column.key,r);
     const deliveryState=delivery(r);
     const style=column.key==="marca"?brandClass(r.marca):column.key==="condicion"?conditionClass(r.condicion):column.key==="origen"?supplyClass(r.abastecimiento):column.key==="facturacion"?billingStateClass(billing(r),billingLookupStatus):column.key==="entrega"&&deliveryState?entregaClass(deliveryState):"";
-    return ["marca","condicion","origen","facturacion","entrega"].includes(column.key)&&text!=="—"?<Badge variant="outline" style={column.key==="marca"?machineBrandStyle(r.marca):undefined} className={cn("max-w-full whitespace-nowrap px-1.5 text-[10px]",style)}>{text}</Badge>:text;
+    if (column.key === "entrega" && dispatchedUnitIds?.has(r.id)) {
+      return <div className="inline-flex max-w-full items-center gap-1.5 align-middle">
+        {deliveryState && <Badge variant="outline" className={cn("min-w-0 px-1.5 text-[10px]",style)}>
+          <span className="truncate">{text}</span>
+        </Badge>}
+        <DispatchCheck regularized={dispatchedUnitIds.get(r.id)} />
+      </div>;
+    }
+    const content = ["marca","condicion","origen","facturacion","entrega"].includes(column.key)&&text!=="—"
+      ? <Badge variant="outline" style={column.key==="marca"?machineBrandStyle(r.marca):undefined} className={cn("max-w-full whitespace-nowrap px-1.5 text-[10px]",style)}>{text}</Badge> : text;
+    return content;
   }}));
   return <><div className="hidden items-center justify-between gap-2 px-2 py-1 sm:flex md:hidden"><span className="text-[12px] font-medium">Líneas de pedido</span><select aria-label="Estado visible" value={mobileState} onChange={event=>setMobileState(event.target.value)} className="h-11 min-w-0 rounded-md border bg-background px-2 text-base"><option value="facturacion">Facturación</option><option value="entrega">Entrega</option></select></div>
     <CompactListTable rows={rows} columns={columns} id={r=>r.id} label="Operaciones de máquinas" sort={sort} heading={heading} onSelect={onSelect}
-    mobileColumns={[{ key: "modelo", label: "Pedido", kind: "text", width: "w-auto", value: r => r.modelo, render: r => {const status=mobileStatus(r);return <MobileRecord primary={r.modelo || r.producto || "Sin modelo"} secondary={<><span className="block font-mono">{formatNpCode(r.np_numero)}</span><span className="block truncate">{r.cliente_nombre || "Sin cliente"}</span></>} context={<span aria-label={`${status.axis}: ${status.label}`} className={cn("rounded border px-1.5 py-0.5 text-[10px]",status.className)}>{status.label}</span>} />;} }]}
+    mobileColumns={[{ key: "modelo", label: "Pedido", kind: "text", width: "w-auto", value: r => r.modelo, render: r => {const status=mobileStatus(r);return <MobileRecord primary={r.modelo || r.producto || "Sin modelo"} secondary={<><span className="block font-mono">{formatNpCode(r.np_numero)}</span><span className="block truncate">{r.cliente_nombre || "Sin cliente"}</span></>} context={<><span aria-label={`${status.axis}: ${status.label}`} className={cn("rounded border px-1.5 py-0.5 text-[10px]",status.className)}>{status.label}</span>{dispatchedUnitIds?.has(r.id) && <DispatchCheck regularized={dispatchedUnitIds.get(r.id)} />}</>} />;} }]}
     actions={{width:"w-11 sm:w-[14%] md:w-[4%] lg:w-[3%]",render:r=><button type="button" aria-label={`Ver NP ${formatNpCode(r.np_numero)}`} title="Ver pedido" className="flex h-11 w-11 max-w-full items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-ring md:h-7 md:w-7" onClick={event=>{event.stopPropagation();onSelect(r);}}><Eye className="h-4 w-4 text-muted-foreground" aria-hidden="true" /></button>}} /></>;
 }
 

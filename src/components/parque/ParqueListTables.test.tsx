@@ -124,7 +124,7 @@ describe("Parque and imports compact lists",()=>{
     mocks.rpc.mockResolvedValue({data:null,error:{code:"57014",message:"canceling statement due to statement timeout"}});
     setup(<MaquinariaOperaciones/>,"/parque-operaciones");
     expect(await screen.findByRole("alert")).toHaveTextContent("Facturación no disponible");
-    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc.mock.calls.filter(([name])=>name==="maquinaria_unidades_facturadas_confirmadas")).toHaveLength(1);
     const table=screen.getByRole("table",{name:"Operaciones de máquinas"});
     expect(within(table).getAllByRole("row")[1]).toHaveTextContent("No disponible");
     expect(within(table).getAllByRole("row")[1]).not.toHaveTextContent("Pendiente");
@@ -134,7 +134,7 @@ describe("Parque and imports compact lists",()=>{
     mocks.rpc.mockResolvedValue({data:[{unidad_id:"U1"}],error:null});
     fireEvent.click(screen.getByRole("button",{name:"Reintentar"}));
     await waitFor(()=>expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    expect(mocks.rpc.mock.calls.filter(([name])=>name==="maquinaria_unidades_facturadas_confirmadas")).toHaveLength(2);
     expect(screen.queryByText("No disponible")).not.toBeInTheDocument();
     expect(within(table).getAllByRole("row")).toHaveLength(1); // El filtro Pendientes vuelve a excluir la unidad facturada.
     fireEvent.click(screen.getByRole("button",{name:"Facturación: Pendientes"}));
@@ -143,6 +143,25 @@ describe("Parque and imports compact lists",()=>{
     expect(screen.getByRole("checkbox",{name:"Facturados"})).toBeChecked();
     fireEvent.keyDown(screen.getByRole("checkbox",{name:"Facturados"}),{key:"Escape"});
     expect(within(table).getAllByRole("row")).toHaveLength(2);
+  });
+  it("muestra el check de Logística solo en la unidad despachada, con la factura pendiente", async () => {
+    const units = [
+      { id:"U1", operacion_id:"OP1", np_numero:"NP0352", modelo:"JAGUAR 940", marca:"CLAAS", chasis:machine.serie },
+      { id:"U2", operacion_id:"OP1", np_numero:"NP0352", modelo:"ORBIS 600", marca:"CLAAS", chasis:"OTRO" },
+    ];
+    mocks.tables.maquinaria_pedidos_lineas_estado_actual = units;
+    mocks.tables.maquinaria_unidades_operacion = units.map(({id,chasis})=>({id,chasis,estado:"DISPONIBLE"}));
+    mocks.rpc.mockImplementation((name:string)=>Promise.resolve({
+      error:null, data:name==="maquinaria_unidades_despachadas_operaciones" ? [{unidad_id:"U1"}] : [],
+    }));
+    setup(<MaquinariaOperaciones/>,"/parque-operaciones");
+    const check = await screen.findByRole("img",{name:"Envío confirmado por Logística"});
+    const shipped = screen.getByRole("row",{name:/JAGUAR 940/});
+    const sibling = screen.getByRole("row",{name:/ORBIS 600/});
+    expect(shipped).toContainElement(check);
+    expect(within(shipped).getByText("Pendiente",{exact:true})).toBeInTheDocument();
+    expect(within(sibling).queryByRole("img",{name:"Envío confirmado por Logística"})).toBeNull();
+    expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_unidades_despachadas_operaciones",{p_unidad_ids:["U1","U2"]});
   });
   it("stock keeps centered fractions, full hover and duplicate warnings",async()=>{
     setup(<StockMaquinasTab/>);await screen.findAllByRole("button",{name:`Detalle ${machine.modelo_tipo}`});
