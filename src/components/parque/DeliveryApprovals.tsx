@@ -215,6 +215,11 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
   const [commentStep, setCommentStep] = useState<Step | "logistica">("comercial");
   const [commentMentions, setCommentMentions] = useState<string[]>([]);
   const substitute = Boolean(active && order.personas.admin && !order.personas[active.id].mio);
+  const documentationNote = <>
+    <Textarea rows={2} maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} required={substitute}
+      aria-label="Observación del control" placeholder={substitute ? "Motivo de la intervención administrativa" : "Observación (opcional)"} />
+    <MentionPicker unitId={order.id} selected={mentions} onChange={setMentions} />
+  </>;
   const completed = deliverySteps.filter(step => order.controles[step.id] === "listo").length;
   if (editingSettings && order.personas.admin) return <AdminControl order={order} busy={busy} save={save} />;
   return <div className="space-y-4">
@@ -271,9 +276,12 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
       <DeliveryDocumentation sale={order.venta_documentacion} deliveryDate={order.fecha}
         disabled={busy || substitute && !reason.trim()}
         save={documentacion => save("documentos", { documentacion, motivo: reason, menciones: mentions })}>
-        <Textarea rows={2} maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} required={substitute}
-          aria-label="Observación del control" placeholder={substitute ? "Motivo de la intervención administrativa" : "Observación (opcional)"} />
-        <MentionPicker unitId={order.id} selected={mentions} onChange={setMentions} />
+        {substitute ? <div className="space-y-2">{documentationNote}</div> : <Collapsible>
+          <CollapsibleTrigger asChild>
+            <Button type="button" size="sm" variant="ghost"><MessageSquarePlus aria-hidden="true" />Nota o mención</Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-2 pt-2">{documentationNote}</CollapsibleContent>
+        </Collapsible>}
       </DeliveryDocumentation>}
     {!readOnly && active && active.id !== "documentos" && order.acciones[active.id] && <form className="space-y-3 rounded-lg border bg-card p-3" onSubmit={event => {
       event.preventDefault(); save(active.id, { fecha: date, motivo: reason, menciones: mentions });

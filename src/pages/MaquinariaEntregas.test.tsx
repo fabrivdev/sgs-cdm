@@ -91,7 +91,16 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   fireEvent.click(within(panel).getByRole("button", { name: /documentación/i }));
   expect(within(panel).getByRole("button", { name: /aprobar documentación/i })).toBeTruthy();
   expect((within(panel).getByRole("button", { name: /aprobar documentación/i }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(within(panel).getByRole("checkbox", { name: "Crédito directo" }));
+  fireEvent.click(within(panel).getByRole("button", { name: "Agregar Crédito directo" }));
+  const creditAmount = within(panel).getByLabelText("Importe de Crédito directo") as HTMLInputElement;
+  expect(creditAmount.value).toBe("100,00");
+  fireEvent.change(creditAmount, { target: { value: "60" } });
+  fireEvent.click(within(panel).getByRole("button", { name: "Agregar Financiación bancaria" }));
+  expect(within(panel).queryByLabelText("Importe de Crédito directo")).toBeNull();
+  expect((within(panel).getByLabelText("Importe de Financiación bancaria") as HTMLInputElement).value).toBe("40,00");
+  fireEvent.click(within(panel).getByRole("button", { name: "Quitar Financiación bancaria" }));
+  fireEvent.click(within(panel).getByRole("button", { name: /Crédito directo.*Pendiente/ }));
+  expect((within(panel).getByLabelText("Importe de Crédito directo") as HTMLInputElement).value).toBe("60");
   fireEvent.change(within(panel).getByLabelText("Importe de Crédito directo"), { target: { value: "100" } });
   fireEvent.click(within(panel).getByRole("checkbox", { name: "Riesgos aprobó el importe" }));
   fireEvent.click(within(panel).getByRole("checkbox", { name: "Contrato firmado" }));

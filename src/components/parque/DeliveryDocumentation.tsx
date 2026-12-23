@@ -1,11 +1,13 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { FileCheck2 } from "lucide-react";
+import { ChevronDown, FileCheck2, Plus, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { deliveryTaskDate } from "@/lib/machineDeliveryTasks";
+import { cn } from "@/lib/utils";
 
 const modalities = [
   { id: "contado", label: "Contado" },
@@ -24,7 +26,11 @@ const cents = (value: string) => {
   return /^\d{1,14}(\.\d{1,2})?$/.test(value) ? BigInt(whole + fraction.padEnd(2, "0")) : 0n;
 };
 const formatAmount = (value: bigint, currency: string) =>
-  new Intl.NumberFormat("es-PY", { style: "currency", currency, currencyDisplay: "code" }).format(Number(value) / 100);
+  new Intl.NumberFormat("es-PY", {
+    style: "currency", currency, currencyDisplay: "code",
+    minimumFractionDigits: value % 100n ? 2 : 0, maximumFractionDigits: 2,
+  }).format(Number(value) / 100);
+const amountInput = (value: bigint) => `${value / 100n},${String(value % 100n).padStart(2, "0")}`;
 
 function Confirm({ children, checked, onChange }: { children: ReactNode; checked: boolean; onChange: (checked: boolean) => void }) {
   return <label className="flex min-h-8 cursor-pointer items-center gap-2 text-sm">
@@ -83,6 +89,7 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
   save: (documentation: DeliveryDocumentationData) => void;
 }) {
   const [parts, setParts] = useState<Partial<Record<Modality, Part>>>({});
+  const [activePart, setActivePart] = useState<Modality | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [deferred, setDeferred] = useState(false);
   const [month, setMonth] = useState("");
@@ -94,8 +101,10 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
   const expected = cents(sale?.importe ?? "");
   const currency = sale?.moneda ?? "USD";
   const matches = expected > 0n && total === expected;
+  const remaining = expected - total;
+  const completeParts = paidParts.filter(validPart).length;
   const monthAllowed = !deferred || Boolean(month && (!deliveryDate || month >= deliveryDate.slice(0, 7)));
-  const canSave = !disabled && matches && paidParts.length > 0 && paidParts.every(validPart) && reviewed && monthAllowed;
+  const canSave = !disabled && matches && paidParts.length > 0 && completeParts === paidParts.length && reviewed && monthAllowed;
   const update = (id: Modality, key: string, value: string | boolean) => {
     setReviewed(false);
     setParts(previous => {
@@ -104,34 +113,67 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
     });
   };
 
+  function addPart(id: Modality) {
+    setReviewed(false);
+    setParts(previous => ({ ...previous, [id]: { modalidad: id, importe: remaining > 0n ? amountInput(remaining) : "" } }));
+    setActivePart(id);
+  }
+
+  function removePart(id: Modality) {
+    setReviewed(false);
+    setParts(previous => ({ ...previous, [id]: undefined }));
+    setActivePart(null);
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (canSave) save({ partes: paidParts, revisado: reviewed, mes_facturacion: deferred ? month : "" });
   }
 
   return <form className="space-y-3 rounded-lg border bg-card p-3" onSubmit={submit}>
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h3 className="text-sm font-semibold">Revisión de documentación</h3>
-      {expected > 0n && <span className="text-xs font-medium">Total de la máquina · {formatAmount(expected, currency)}</span>}
-    </div>
-    {expected <= 0n && <p className="text-sm text-destructive">Falta el importe acordado de esta máquina en la nota de pedido.</p>}
-    <fieldset className="divide-y rounded-md border">
-      <legend className="ml-2 px-1 text-xs font-medium">Modalidades de pago</legend>
-      {modalities.map(({ id, label }) => {
-        const part = parts[id];
-        const field = (key: string) => String(part?.[key] ?? "");
+    <h3 className="text-sm font-semibold">Revisión de documentación</h3>
+    {expected > 0n ? <dl className="grid grid-cols-2 gap-3 rounded-md bg-muted/55 px-3 py-2.5">
+      <div className="min-w-0">
+        <dt className="text-xs text-muted-foreground">Total de la máquina</dt>
+        <dd className="break-words text-sm font-semibold tabular-nums">{formatAmount(expected, currency)}</dd>
+      </div>
+      <div className="min-w-0" aria-live="polite">
+        <dt className="text-xs text-muted-foreground">{remaining < 0n ? "Exceso" : "Por asignar"}</dt>
+        <dd className={cn("break-words text-sm font-semibold tabular-nums", remaining < 0n && "text-destructive", matches && "text-emerald-700 dark:text-emerald-400")}>
+          {formatAmount(remaining < 0n ? -remaining : remaining, currency)}
+        </dd>
+      </div>
+    </dl> : <p className="text-sm text-destructive">Falta el importe acordado de esta máquina en la nota de pedido.</p>}
+    <section className="space-y-2" aria-labelledby="delivery-payments-title">
+      <h4 id="delivery-payments-title" className="text-xs font-medium">Modalidades de pago</h4>
+      {paidParts.length > 0 && <div className="divide-y rounded-md border">
+      {paidParts.map(normalized => {
+        const { modalidad: id } = normalized;
+        const label = modalities.find(item => item.id === id)?.label;
+        const part = parts[id]!;
+        const field = (key: string) => String(part[key] ?? "");
         const set = (key: string) => (value: string | boolean) => update(id, key, value);
-        return <div key={id} className="space-y-2 p-2.5">
-          <Confirm checked={Boolean(part)} onChange={checked => {
-            setReviewed(false);
-            setParts(previous => ({ ...previous, [id]: checked ? { modalidad: id, importe: "" } : undefined }));
-          }}>{label}</Confirm>
-          {part && <div className="space-y-2 pl-1">
-            <label className="block space-y-1 text-xs font-medium">
-              <span>Importe · {currency}</span>
-              <Input aria-label={`Importe de ${label}`} inputMode="decimal" maxLength={17} value={part.importe} onChange={event => set("importe")(event.target.value)} />
-            </label>
-            {id === "contado" && <>
+        const complete = validPart(normalized);
+        return <Collapsible key={id} open={activePart === id} onOpenChange={open => setActivePart(open ? id : null)}>
+          <CollapsibleTrigger asChild>
+            <button type="button" className="group flex min-h-11 w-full flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-2 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+              <span className="mr-auto text-sm font-medium">{label}</span>
+              <span className="text-xs tabular-nums">{cents(normalized.importe) > 0n ? formatAmount(cents(normalized.importe), currency) : "Sin importe"}</span>
+              <Badge variant={complete ? "secondary" : "outline"}>{complete ? "Completo" : "Pendiente"}</Badge>
+              <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+            </button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-2 border-t px-2.5 py-3">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <label className="block min-w-0 max-w-48 flex-1 space-y-1 text-xs font-medium">
+                <span>Importe · {currency}</span>
+                <Input aria-label={`Importe de ${label}`} inputMode="decimal" maxLength={17} value={part.importe} onChange={event => set("importe")(event.target.value)} />
+              </label>
+              <Button type="button" size="sm" variant="ghost" aria-label={`Quitar ${label}`} onClick={() => removePart(id)}>
+                <X aria-hidden="true" />Quitar
+              </Button>
+            </div>
+            {id === "contado" && <div className="grid gap-2 min-[440px]:grid-cols-2">
               <Choice label="Momento del pago" choices={[["antes_factura", "Antes de facturar"], ["despues_entrega", "Después de entregar"]]} value={field("momento")} onChange={set("momento")} />
               <Choice label="Estado del cobro" choices={[["recibido", "Pago recibido"], ["pendiente", "Pendiente de cobro"]]} value={field("cobro")} onChange={set("cobro")} />
               {field("cobro") === "recibido" && <>
@@ -143,7 +185,7 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
               {field("cobro") === "pendiente" && <label className="block space-y-1 text-xs font-medium"><span>Fecha acordada de cobro</span>
                 <Input type="date" value={field("fecha_cobro")} onChange={event => set("fecha_cobro")(event.target.value)} />
               </label>}
-            </>}
+            </div>}
             {id === "banco" && <>
               <p className="text-xs text-muted-foreground">Este tramo se registra como contado.</p>
               <Confirm checked={part.banco_aprobado === true} onChange={set("banco_aprobado")}>Banco aprobó el importe</Confirm>
@@ -154,21 +196,28 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
               <Confirm checked={part.contrato === true} onChange={set("contrato")}>Contrato firmado</Confirm>
               <Confirm checked={part.pagare === true} onChange={set("pagare")}>Pagaré firmado</Confirm>
             </>}
-          </div>}
-        </div>;
+          </CollapsibleContent>
+        </Collapsible>;
       })}
-    </fieldset>
-    {paidParts.length > 0 && <p className="text-xs text-muted-foreground" aria-live="polite">
-      Registrado · {formatAmount(total, currency)}{matches ? " · Coincide con el total" : " · Debe coincidir con el total"}
-    </p>}
+      </div>}
+      <div className="flex flex-wrap gap-2">
+        {modalities.filter(({ id }) => !parts[id]).map(({ id, label }) => <Button key={id} type="button" size="sm"
+          variant="outline" aria-label={`Agregar ${label}`} onClick={() => addPart(id)}><Plus aria-hidden="true" />{label}</Button>)}
+      </div>
+    </section>
     <div className="space-y-2 border-t pt-2">
       <Confirm checked={deferred} onChange={setDeferred}>Facturar después de la entrega</Confirm>
       {deferred && <label className="block max-w-56 space-y-1 text-xs font-medium"><span>Mes previsto de facturación</span>
         <Input type="month" min={deliveryDate?.slice(0, 7)} value={month} onChange={event => setMonth(event.target.value)} />
       </label>}
-      <Confirm checked={reviewed} onChange={setReviewed}>Revisé todos los tramos antes de la entrega</Confirm>
     </div>
     {children}
-    <div className="flex justify-end"><Button size="sm" disabled={!canSave}>Aprobar documentación</Button></div>
+    <div className="space-y-2 border-t pt-2">
+      <Confirm checked={reviewed} onChange={setReviewed}>Revisé todos los tramos antes de la entrega</Confirm>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {matches && completeParts < paidParts.length && <p className="mr-auto text-xs text-muted-foreground">Completá las modalidades pendientes.</p>}
+        <Button size="sm" disabled={!canSave}>Aprobar documentación</Button>
+      </div>
+    </div>
   </form>;
 }

@@ -9,6 +9,8 @@
 
 Documentación registra los tramos de contado, financiación bancaria y crédito directo. Deben sumar el importe de la máquina en la nota de pedido. El contado deja la referencia de transferencia o cheque, o la fecha de cobro. La financiación bancaria cuenta como contado y registra la aprobación y el estado del desembolso. El crédito directo exige aprobación de Riesgos, contrato y pagaré firmados. La persona responsable confirma la revisión y el historial conserva los datos registrados. Si se factura después de entregar, el mes previsto queda en la ficha y se propone al registrar la entrega física. Las aprobaciones anteriores conservan su estado.
 
+Al agregar una modalidad, se propone el importe pendiente de asignar. Cada tramo muestra su importe y estado, y se edita de a uno. El total y la diferencia figuran encima de los tramos.
+
 La casilla **Pendientes**, junto a Chasis, muestra los pendientes abiertos de esa máquina por tipo y resalta los vencidos. Cada pendiente nuevo se vincula a una máquina de la NP. Si la NP tiene una sola unidad activa, SIG la propone. En la ficha de la NP, cada pendiente identifica la máquina y muestra la próxima acción, el responsable, el vencimiento y el semáforo.
 
 La migración vincula automáticamente los pendientes anteriores cuando la NP tenía una única máquina y esa unidad sigue activa. Si hay más de una máquina, el pendiente queda visible como **Sin máquina asignada** en la NP. En ese caso, Operaciones elige la máquina al editar el pendiente. La bandeja y el bloqueo de Servicios aplican el pendiente a la unidad una vez asociada.
