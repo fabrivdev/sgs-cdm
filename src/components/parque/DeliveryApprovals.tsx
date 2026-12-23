@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AtSign, CalendarDays, Check, ClipboardCheck, FileCheck2, History, MessageSquarePlus, Truck, Wrench, X } from "lucide-react";
+import { AtSign, CalendarDays, Check, ChevronDown, ClipboardCheck, FileCheck2, History, MessageSquarePlus, Truck, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/useAuth";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { supabase } from "@/integrations/supabase/client";
 import { deliveryTaskDate } from "@/lib/machineDeliveryTasks";
 import { useConfirmDeliveryDispatch } from "@/lib/machineDeliveryDispatch";
@@ -83,12 +84,12 @@ export function getDeliveryProgress(checks: DeliveryChecks, sentAt: string | nul
 export function DeliveryProgress({ checks, sentAt, delivered }: { checks: DeliveryChecks | null; sentAt: string | null; delivered: boolean }) {
   if (!checks) return <span className="text-muted-foreground">—</span>;
   const { done, total } = getDeliveryProgress(checks, sentAt);
-  return <div className="flex min-w-0 items-center gap-1.5" aria-label={`${done} de ${total} controles listos`}>
-    <div className="grid flex-1 grid-cols-5 gap-0.5 sm:gap-1">
+  return <div className="flex min-w-0 items-center gap-1.5 max-sm:w-full max-sm:flex-col-reverse max-sm:gap-0.5" aria-label={`${done} de ${total} controles listos`}>
+    <div className="grid flex-1 grid-cols-5 gap-0.5 max-sm:w-full sm:gap-1">
       {progressSteps.map(({id, label, icon: Icon}) => {
         const status = id === "logistica" ? logisticsStatus(checks.gerencia, sentAt, delivered) : checks[id];
         return <span key={id} title={label + " · " + (status === "sin_registro" ? "Sin registro de envío" : checkNames[status])}
-          className={cn("grid h-2 place-items-center rounded-sm border sm:h-6",checkTone[status === "sin_registro" ? "pendiente" : status])}>
+          className={cn("grid h-1.5 place-items-center rounded-sm border sm:h-6",checkTone[status === "sin_registro" ? "pendiente" : status])}>
           {status === "listo" ? <Check className="hidden size-3.5 sm:block" /> : <Icon className="hidden size-3 sm:block" />}
         </span>;
       })}
@@ -218,7 +219,10 @@ function RegularizePreviousDelivery({ checks, deliveredOn, busy, save }: {
 function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
   order: DeliveryDetail; busy: boolean; save: (action: Action,data: ActionData) => void; editingSettings: boolean; readOnly: boolean;
 }) {
-  const [chosen, setChosen] = useState<Step | undefined>(() => deliverySteps.find(step => order.acciones[step.id])?.id);
+  const phone = useIsMobile(640);
+  const [selectedStep, setChosen] = useState<Step>();
+  const [expanded, setExpanded] = useState(true);
+  const chosen = selectedStep ?? (!phone ? deliverySteps.find(step => order.acciones[step.id])?.id : undefined);
   const active = deliverySteps.find(step => step.id === chosen);
   const dispatch = useConfirmDeliveryDispatch();
   const [date,setDate] = useState(order.fecha ?? "");
@@ -228,13 +232,37 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
   const [commentStep, setCommentStep] = useState<Step | "logistica">("comercial");
   const [commentMentions, setCommentMentions] = useState<string[]>([]);
   const substitute = Boolean(active && order.personas.admin && !order.personas[active.id].mio);
-  const documentationNote = <>
-    <Textarea rows={2} maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} required={substitute}
-      aria-label="Observación del control" placeholder={substitute ? "Motivo de la intervención administrativa" : "Observación (opcional)"} />
-    <MentionPicker unitId={order.id} selected={mentions} onChange={setMentions} />
-  </>;
+  const note = <Textarea rows={2} maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} required={substitute}
+    aria-label="Observación del control" placeholder={substitute ? "Motivo de la intervención administrativa" : "Observación (opcional)"} />;
+  const mentionPicker = <MentionPicker unitId={order.id} selected={mentions} onChange={setMentions} />;
+  const documentationNote = <>{note}{mentionPicker}</>;
   const { done, total } = getDeliveryProgress(order.controles, order.enviado_en);
   const dispatchStatus = logisticsStatus(order.controles.gerencia, order.enviado_en, readOnly);
+  const controlForm = !readOnly && active && order.acciones[active.id] && (active.id === "documentos"
+    ? <DeliveryDocumentation sale={order.venta_documentacion} deliveryDate={order.fecha}
+        disabled={busy || substitute && !reason.trim()}
+        save={documentacion => save("documentos", { documentacion, motivo: reason, menciones: mentions })}>
+        {substitute ? <div className="space-y-2">{documentationNote}</div> : <Collapsible>
+          <CollapsibleTrigger asChild>
+            <Button type="button" size="sm" variant="ghost"><MessageSquarePlus aria-hidden="true" />Nota o mención</Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-2 pt-2">{documentationNote}</CollapsibleContent>
+        </Collapsible>}
+      </DeliveryDocumentation>
+    : <form className="space-y-3 rounded-lg border bg-card p-3 max-sm:border-0 max-sm:bg-transparent max-sm:p-2" onSubmit={event => {
+        event.preventDefault(); save(active.id, { fecha: date, motivo: reason, menciones: mentions });
+      }}>
+      <h3 className="text-sm font-semibold">{active.id === "comercial" ? "Fecha de entrega" : active.label}</h3>
+      {active.id === "comercial" && <Input aria-label="Fecha de entrega" type="date"
+        className="max-sm:min-h-11 sm:max-w-56" value={date} onChange={e => setDate(e.target.value)} required />}
+      {note}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        {mentionPicker}
+        <Button size="sm" className="max-sm:min-h-11" disabled={busy || active.id === "comercial" && !date || substitute && !reason.trim()}>
+          {active.action}
+        </Button>
+      </div>
+    </form>);
   if (editingSettings && order.personas.admin) return <AdminControl order={order} busy={busy} save={save} />;
   return <div className="space-y-4">
     <section className="overflow-hidden rounded-lg border bg-card" aria-label="Controles de entrega">
@@ -260,12 +288,23 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
           <Badge variant="outline" className={cn("shrink-0 text-[11px]",checkTone[status])}>{checkNames[status]}</Badge>
         </>;
         const style = "flex min-h-12 w-full items-center gap-2.5 border-l-2 border-l-transparent px-3 py-2 text-left";
-        return actionable
-          ? <button type="button" key={id} aria-pressed={chosen === id} className={cn(style,
+        if (!actionable) return <div key={id} className={style}>{contents}</div>;
+        return <div key={id}>
+          <button type="button" aria-pressed={phone ? undefined : chosen === id}
+            aria-expanded={phone ? chosen === id && expanded : undefined} className={cn(style,
             "hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
             chosen === id && "border-l-primary bg-primary/10")}
-            onClick={() => { setChosen(id); setReason(""); setMentions([]); }}>{contents}</button>
-          : <div key={id} className={style}>{contents}</div>;
+            onClick={() => {
+              if (chosen === id) {
+                if (phone) setExpanded(current => !current);
+                return;
+              }
+              setChosen(id); setExpanded(true); setReason(""); setMentions([]);
+            }}>
+              {contents}<ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 text-muted-foreground sm:hidden", chosen === id && expanded && "rotate-180")}/>
+          </button>
+          {phone && chosen === id && <div hidden={!expanded} className="border-t bg-muted/30 p-2">{controlForm}</div>}
+        </div>;
       })}
       <div className="flex min-h-12 items-center gap-2.5 border-l-2 border-l-transparent px-3 py-2">
         <span className={cn("grid size-8 shrink-0 place-items-center rounded-md border",checkTone[dispatchStatus === "sin_registro" ? "pendiente" : dispatchStatus])}>
@@ -276,7 +315,7 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
           <span className="block break-words text-xs text-muted-foreground">ÁNGELA KNORST</span>
         </span>
         {!readOnly && order.puede_enviar && dispatchStatus === "pendiente"
-          ? <Button type="button" size="sm" onClick={() => dispatch.mutate(order.id)} disabled={dispatch.isPending}>
+          ? <Button type="button" size="sm" className="max-sm:min-h-11" onClick={() => dispatch.mutate(order.id)} disabled={dispatch.isPending}>
               <Check aria-hidden="true" />Confirmar envío
             </Button>
           : <Badge variant="outline" className={cn("shrink-0 text-[11px]", checkTone[dispatchStatus === "sin_registro" ? "pendiente" : dispatchStatus])}>
@@ -294,33 +333,7 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
           : [<li key={m.id}>Falta identificar el chasis</li>])}
       </ul>
     </div>}
-    {!readOnly && active?.id === "documentos" && order.acciones.documentos &&
-      <DeliveryDocumentation sale={order.venta_documentacion} deliveryDate={order.fecha}
-        disabled={busy || substitute && !reason.trim()}
-        save={documentacion => save("documentos", { documentacion, motivo: reason, menciones: mentions })}>
-        {substitute ? <div className="space-y-2">{documentationNote}</div> : <Collapsible>
-          <CollapsibleTrigger asChild>
-            <Button type="button" size="sm" variant="ghost"><MessageSquarePlus aria-hidden="true" />Nota o mención</Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent className="space-y-2 pt-2">{documentationNote}</CollapsibleContent>
-        </Collapsible>}
-      </DeliveryDocumentation>}
-    {!readOnly && active && active.id !== "documentos" && order.acciones[active.id] && <form className="space-y-3 rounded-lg border bg-card p-3" onSubmit={event => {
-      event.preventDefault(); save(active.id, { fecha: date, motivo: reason, menciones: mentions });
-    }}>
-      <h3 className="text-sm font-semibold">{active.label}</h3>
-      {active.id === "comercial" && <label className="block space-y-1 text-sm font-medium">
-        <Input aria-label="Fecha de entrega" type="date" className="max-w-56" value={date} onChange={e => setDate(e.target.value)} required />
-      </label>}
-      <Textarea rows={2} maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} required={substitute}
-        aria-label="Observación del control" placeholder={substitute ? "Motivo de la intervención administrativa" : "Observación (opcional)"} />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <MentionPicker unitId={order.id} selected={mentions} onChange={setMentions} />
-        <Button size="sm" disabled={busy || active.id === "comercial" && !date || substitute && !reason.trim()}>
-          {active.action}
-        </Button>
-      </div>
-    </form>}
+    {!phone && controlForm}
     {readOnly && order.personas.admin && order.regularizar_hasta &&
       <RegularizePreviousDelivery checks={order.controles} deliveredOn={order.regularizar_hasta} busy={busy} save={save} />}
     {order.documentacion && <DocumentationSummary documentation={order.documentacion} />}

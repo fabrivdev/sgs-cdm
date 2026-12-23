@@ -130,7 +130,7 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
     if (canSave) save({ partes: paidParts, revisado: reviewed, mes_facturacion: deferred ? month : "" });
   }
 
-  return <form className="space-y-3 rounded-lg border bg-card p-3" onSubmit={submit}>
+  return <form className="space-y-3 rounded-lg border bg-card p-3 max-sm:border-0 max-sm:bg-transparent max-sm:p-2" onSubmit={submit}>
     <h3 className="text-sm font-semibold">Revisión financiera</h3>
     {expected > 0n ? <dl className="grid grid-cols-2 gap-3 rounded-md bg-muted/55 px-3 py-2.5">
       <div className="min-w-0">
@@ -215,7 +215,7 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
       <Confirm checked={reviewed} onChange={setReviewed}>Revisé todos los tramos antes de la entrega</Confirm>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {matches && completeParts < paidParts.length && <p className="mr-auto text-xs text-muted-foreground">Completá las modalidades pendientes.</p>}
-        <Button size="sm" disabled={!canSave}>Dar OK financiero</Button>
+        <Button size="sm" className="max-sm:min-h-11" disabled={!canSave}>Dar OK financiero</Button>
       </div>
     </div>
   </form>;

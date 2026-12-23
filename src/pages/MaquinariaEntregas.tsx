@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { FiltersBar, FilterSelect } from "@/components/filters/FiltersBar";
 import { PageHeader, PageShell } from "@/components/layout/AppPrimitives";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
+import { MobileRecord } from "@/components/lists/MobileRecord";
 import { DeliveryApprovals, DeliveryProgress, getDeliveryProgress, type DeliveryChecks, type DeliveryOrder } from "@/components/parque/DeliveryApprovals";
 import { PendingIndicators, type DeliveryPendingOrigin, type DeliveryPendingSummary } from "@/components/parque/PendingIndicators";
 import { Badge } from "@/components/ui/badge";
@@ -120,11 +121,15 @@ const columns: CompactListColumn<DeliveryUnit>[] = [
   { key:"fecha",label:"Entrega prevista",kind:"text",width:"w-[140px]",hiddenBelow:"xl",align:"center",headerClassName:rightCell,value:r=>dateLabel(r.fecha),className:rightCell+" tabular-nums" },
 ];
 const mobileColumns: CompactListColumn<DeliveryUnit>[] = [
-  {...columns[0],width:"w-[62px]"},
-  {...columns[2],width:"w-auto",render:r=><span className="block truncate whitespace-nowrap">{r.modelo}</span>},
-  {...columns[4],label:"Pend.",width:"w-[47px]"},
-  {...columns[5],width:"w-[74px]"},
-  {...columns[6],width:"w-[56px] max-[359px]:hidden",className:"max-[359px]:hidden",headerClassName:"max-[359px]:hidden"},
+  {...columns[2],width:"w-auto",className:"pl-2.5",headerClassName:"pl-2.5",render:r=>
+    <MobileRecord primary={r.modelo}
+      secondary={<><span className="font-medium tabular-nums">{r.np}</span>{r.cliente && <> · {r.cliente}</>}</>} />},
+  {...columns[5],width:"w-[83px]",label:"Seguimiento",className:"px-0",headerClassName:"px-0",
+    render:r=><div className="mx-auto flex max-w-[76px] flex-col items-center gap-1.5">
+      <Availability row={r}/>
+      <DeliveryProgress checks={r.controles} sentAt={r.enviado_en} delivered={r.stock==="entregada"}/>
+    </div>},
+  {...columns[4],label:"Pend.",width:"w-[46px]",className:"px-0 [&_button]:size-11 [&_button]:px-0",headerClassName:"px-0"},
 ];
 
 export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
@@ -152,7 +157,7 @@ export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
     onError:error=>toast.error(error.message),
   });
   return <section className="space-y-2">
-      {detail.puede_registrar && !editing && <Button size="sm" variant="outline" onClick={()=>setEditing(true)}>
+      {detail.puede_registrar && !editing && <Button size="sm" variant="outline" className="max-sm:min-h-11 max-sm:w-full" onClick={()=>setEditing(true)}>
         <Truck className="mr-1 size-4"/>{detail.registro ? "Corregir entrega registrada" : "Registrar entrega realizada"}
       </Button>}
     {(detail.registro || detail.stock==="entregada" || !detail.facturada && detail.mes_facturacion_previsto) && <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -280,13 +285,18 @@ export default function MaquinariaEntregas() {
     pendingOrigins:originsByUnit.get(row.id),
     pendingStatus:row.stock==="anulada" || pending.data ? undefined : pendingStatus,
   }));
+  const detailStatus = detail && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <Availability row={detail}/><Billing row={detail}/>
+    {detail.fecha && !detail.entregada_en && <span className="text-xs text-muted-foreground">Entrega prevista · {dateLabel(detail.fecha)}</span>}
+  </div>;
   const panelHeader = <>
+    <div className="flex min-w-0 items-start gap-1 [&>div:first-child]:flex-1">
     <div className="min-w-0">
-      <h2 className="break-words text-base font-semibold">{detail ? `${detail.np} · ${detail.modelo}` : "Entrega de máquina"}</h2>
-      {detail && <p className="mt-0.5 break-words text-xs text-muted-foreground">{[detail.cliente,detail.chasis].filter(Boolean).join(" · ")}</p>}
+      <h2 className="break-words text-base font-semibold max-sm:leading-5">{detail ? `${detail.np} · ${detail.modelo}` : "Entrega de máquina"}</h2>
+      {detail && <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{[detail.cliente,detail.chasis].filter(Boolean).join(" · ")}</p>}
     </div>
     {detail && <DropdownMenu>
-      <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label="Opciones de la entrega"><MoreVertical className="size-4" /></Button></DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" className="shrink-0 max-sm:size-11" aria-label="Opciones de la entrega"><MoreVertical className="size-4" /></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {isAdmin && detail.en_circuito && detail.stock!=="entregada" && detail.stock!=="anulada" &&
           <DropdownMenuItem onSelect={()=>setSettings(true)}><Settings2 className="mr-2 size-4"/>Ajustes</DropdownMenuItem>}
@@ -299,23 +309,21 @@ export default function MaquinariaEntregas() {
         </Link></DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>}
+    </div>
+    {!settings && <div className="mt-2 sm:hidden">{detailStatus}</div>}
   </>;
   const panelContent = <>
     {selected.isPending && <p role="status" className="text-sm text-muted-foreground">Cargando entrega…</p>}
     {selected.isError && <p role="alert" className="text-sm text-destructive">{selected.error.message}</p>}
     {detail && <>
-      {settings ? <Button variant="outline" size="sm" onClick={()=>setSettings(false)}><ChevronLeft className="mr-1 size-4"/>Volver a la entrega</Button> : <>
-        <div className="flex flex-wrap items-center gap-2">
-          <Availability row={detail}/><Billing row={detail}/>
-          {detail.fecha && !detail.entregada_en && <span className="text-xs text-muted-foreground">Entrega prevista · {dateLabel(detail.fecha)}</span>}
-        </div>
-      </>}
+      {settings ? <Button variant="outline" size="sm" className="max-sm:min-h-11" onClick={()=>setSettings(false)}><ChevronLeft className="mr-1 size-4"/>Volver a la entrega</Button> :
+        <div className="hidden sm:block">{detailStatus}</div>}
       {detail.stock!=="anulada" && <DeliveryApprovals key={detail.id} unitId={detail.id}
         readOnly={detail.stock==="entregada"} editingSettings={settings} onSettingsSaved={()=>setSettings(false)}/>}
       {!settings && <PhysicalDelivery key={`${detail.id}:${detail.registro?.version}:${detail.mes_facturacion_previsto}`} detail={detail}/>}
     </>}
   </>;
-  return <PageShell>
+  return <PageShell className="max-sm:px-3">
     <div className="min-w-0 space-y-3">
     <PageHeader title="Aprobaciones de entrega" actions={orderParam && <Button size="sm" variant="outline" asChild><Link to="/entregas">Todas las NP</Link></Button>} />
     <FiltersBar search={{value:search,onChange:value=>{setPage(0);setSearch(value);},placeholder:"NP, cliente, máquina o chasis",ariaLabel:"Buscar entregas"}}
@@ -332,16 +340,16 @@ export default function MaquinariaEntregas() {
         onChange={value=>updateFilter("date",value)}/>
     </FiltersBar>
     <div className="overflow-hidden rounded-lg border bg-card">
-    <CompactListTable className="[&_td]:py-1 [&_th]:bg-muted/55" rows={rows} id={row=>row.id} label="Entregas de máquinas"
+    <CompactListTable className="[&_td]:py-1 [&_th]:bg-muted/55 max-sm:[&_td]:py-2" rows={rows} id={row=>row.id} label="Entregas de máquinas"
       columns={columns} mobileColumns={mobileColumns} onSelect={open}
       rowClassName={row=>row.id===unit ? "bg-primary/10 hover:bg-primary/15 [&>td:first-child]:border-l-2 [&>td:first-child]:border-l-primary" : ""}
       status={list.isPending ? <span role="status">Cargando entregas…</span> :
         list.isError ? <div role="alert" className="space-y-2"><p>{list.error.message}</p>
           <Button variant="outline" size="sm" onClick={()=>void list.refetch()}>Reintentar</Button></div> :
           !list.data?.length ? "No hay máquinas para este filtro." : undefined}
-      actions={{width:"w-9 sm:w-12",render:row=><Button className="size-8 sm:size-9" id={`delivery-open-${row.id}`} variant="ghost" size="icon"
+      actions={{width:"w-11 sm:w-12",render:row=><Button className="size-11 sm:size-9" id={`delivery-open-${row.id}`} variant="ghost" size="icon"
         aria-label={`Abrir ${row.np} ${row.modelo} unidad ${row.numero}`} onClick={event=>{event.stopPropagation();open(row,event.currentTarget);}}>
-        <Eye className="size-4"/></Button>}}/>
+        <ChevronRight className="size-4 sm:hidden" aria-hidden="true"/><Eye className="hidden size-4 sm:block" aria-hidden="true"/></Button>}}/>
     </div>
     {(page>0 || (list.data?.length ?? 0)>pageSize) && <div className="flex items-center justify-end gap-2">
       <Button variant="outline" size="icon" aria-label="Página anterior" disabled={!page} onClick={()=>setPage(p=>p-1)}><ChevronLeft className="size-4"/></Button>
@@ -349,10 +357,10 @@ export default function MaquinariaEntregas() {
       <Button variant="outline" size="icon" aria-label="Página siguiente" disabled={(list.data?.length ?? 0)<=pageSize} onClick={()=>setPage(p=>p+1)}><ChevronRight className="size-4"/></Button>
     </div>}
     </div>
-    <ResponsiveDrawer open={Boolean(unit)} onOpenChange={opened=>{if(!opened)close();}} title="Entrega de máquina"
+    <ResponsiveDrawer open={Boolean(unit)} onOpenChange={opened=>{if(!opened)close();}} title="Entrega de máquina" className="max-sm:h-[96dvh]"
       onCloseAutoFocus={event=>{if(trigger.current?.isConnected){event.preventDefault();trigger.current.focus();}}}>
-      <ResponsiveDrawerHeader className="flex items-center gap-1 pr-14 [&>div:first-child]:flex-1">{panelHeader}</ResponsiveDrawerHeader>
-      <ResponsiveDrawerBody className="space-y-3">{panelContent}</ResponsiveDrawerBody>
+      <ResponsiveDrawerHeader className="pr-14">{panelHeader}</ResponsiveDrawerHeader>
+      <ResponsiveDrawerBody className="space-y-3 max-sm:px-3 max-sm:pt-3 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]">{panelContent}</ResponsiveDrawerBody>
     </ResponsiveDrawer>
   </PageShell>;
 }

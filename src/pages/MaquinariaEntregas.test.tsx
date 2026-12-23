@@ -72,12 +72,16 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter><MaquinariaEntregas /></MemoryRouter></QueryClientProvider>);
   const table = await screen.findByRole("table");
-  await within(table).findByRole("cell", { name: "LEXION 7600" });
+  await within(table).findByText("LEXION 7600");
   expect(within(table).getAllByRole("row")).toHaveLength(3);
   expect(within(table).queryByText("Juliana Beck")).toBeNull();
   expect(within(table).getByLabelText("1 de 5 controles listos")).toBeTruthy();
-  expect(within(table).getByRole("cell", { name: "LEXION 7600" })).toBeTruthy();
-  expect(within(table).getByRole("cell", { name: "CONVIO 1230" })).toBeTruthy();
+  expect(within(table).getByText("LEXION 7600")).toBeTruthy();
+  expect(within(table).getByText("CONVIO 1230")).toBeTruthy();
+  if (width < 640) {
+    expect(within(table).getByRole("columnheader", { name: "Seguimiento" })).toBeTruthy();
+    expect(within(table).getAllByText("Cliente A", { exact: false })).toHaveLength(2);
+  }
   const pendingButtons = await within(table).findAllByRole("button",{name:"2 pendientes de la máquina · Vínculo a NP0351"});
   expect(pendingButtons).toHaveLength(1);
   fireEvent.click(pendingButtons[0]);
@@ -96,9 +100,12 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
 
   const panel = await screen.findByRole("dialog");
   expect(await within(panel).findByText("JULIANA BECK")).toBeTruthy();
+  if (width < 640) fireEvent.click(within(panel).getByRole("button", { name: /^Entrega Administración/i }));
   expect(within(panel).getByRole("button", { name: /guardar fecha/i })).toBeTruthy();
   expect(within(panel).queryByText("Adjuntar factura")).toBeNull();
-  fireEvent.click(within(panel).getByRole("button", { name: /financiero/i }));
+  const financeControl = within(panel).getByRole("button", { name: /financiero blanca silva/i });
+  fireEvent.click(financeControl);
+  if (width < 640) expect(financeControl.getAttribute("aria-expanded")).toBe("true");
   expect(within(panel).getByRole("button", { name: /dar ok financiero/i })).toBeTruthy();
   expect((within(panel).getByRole("button", { name: /dar ok financiero/i }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(within(panel).getByRole("button", { name: "Agregar Crédito directo" }));
@@ -121,6 +128,13 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   fireEvent.click(within(panel).getByRole("checkbox", { name: "Revisé todos los tramos antes de la entrega" }));
   fireEvent.change(within(panel).getByRole("textbox", { name: "Observación del control" }), { target: { value: "Intervención administrativa" } });
   expect((within(panel).getByRole("button", { name: /dar ok financiero/i }) as HTMLButtonElement).disabled).toBe(false);
+  if (width < 640) {
+    fireEvent.click(financeControl);
+    expect(financeControl.getAttribute("aria-expanded")).toBe("false");
+    expect(within(panel).queryByRole("button", { name: /dar ok financiero/i })).toBeNull();
+    fireEvent.click(financeControl);
+    expect((within(panel).getByLabelText("Importe de Crédito directo") as HTMLInputElement).value).toBe("100");
+  }
   expect(within(panel).getByText("BLANCA SILVA")).toBeTruthy();
   const observation = within(panel).getByRole("button", { name: "Agregar observación" });
   expect(observation.getAttribute("aria-expanded")).toBe("false");
@@ -131,7 +145,7 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   expect(within(panel).queryByRole("button", { name: "Guardar observación" })).toBeNull();
   expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_ver_aprobacion_maquina", { p_unidad: "u1" });
   expect(mocks.rpc).not.toHaveBeenCalledWith("maquinaria_ver_aprobacion_maquina", { p_unidad: "u2" });
-});
+}, 10000);
 
 it("regulariza solo los controles con fecha y los muestra en el historial de la máquina entregada", async () => {
   mocks.width = 390;
