@@ -16,11 +16,13 @@ import { cn } from "@/lib/utils";
 import { DeliveryDocumentation, DocumentationSummary, type ApprovedDocumentation, type DeliveryDocumentationData, type DeliverySale } from "./DeliveryDocumentation";
 
 export const deliverySteps = [
-  { id: "comercial", label: "Fecha de entrega", action: "Guardar fecha", icon: CalendarDays },
-  { id: "documentos", label: "Documentación", action: "Aprobar documentación", icon: FileCheck2 },
-  { id: "servicios", label: "Máquina lista", action: "Confirmar máquina lista", icon: Wrench },
-  { id: "gerencia", label: "Autorización", action: "Autorizar entrega", icon: ClipboardCheck },
+  { id: "comercial", label: "Entrega", action: "Guardar fecha", icon: CalendarDays },
+  { id: "documentos", label: "Financiero", action: "Dar OK financiero", icon: FileCheck2 },
+  { id: "servicios", label: "Posventa", action: "Confirmar máquina lista", icon: Wrench },
+  { id: "gerencia", label: "Operación", action: "Autorizar entrega", icon: ClipboardCheck },
 ] as const;
+const logisticsStep = { id: "logistica", label: "Logística", icon: Truck } as const;
+const progressSteps = [...deliverySteps, logisticsStep];
 type Step = typeof deliverySteps[number]["id"];
 type Action = Step | "devolver" | "responsable" | "comentario" | "enviada" | "regularizacion";
 export type DeliveryChecks = Record<Step, "listo" | "pendiente" | "bloqueado">;
@@ -52,7 +54,7 @@ const rpc = supabase.rpc.bind(supabase) as unknown as
 const listPeople = supabase.rpc.bind(supabase) as unknown as
   (name: "maquinaria_personas_aprobacion_maquina" | "maquinaria_menciones_aprobacion_maquina", args: { p_unidad: string }) => PromiseLike<{ data: { id: string; nombre: string }[] | null; error: Error | null }>;
 const actionNames: Record<Action, string> = {
-  enviada: "Envío registrado", comentario: "Observación", comercial: "Fecha registrada", documentos: "Documentación aprobada", servicios: "Máquina lista",
+  enviada: "Envío registrado", comentario: "Observación", comercial: "Fecha registrada", documentos: "Revisión financiera aprobada", servicios: "Máquina lista",
   gerencia: "Entrega autorizada", devolver: "Etapa devuelta", responsable: "Responsable modificado",
   regularizacion: "Confirmado fuera de SIG",
 };
@@ -67,24 +69,35 @@ const checkTone = {
   bloqueado: "border-amber-400/60 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300",
 };
 
-export function DeliveryProgress({ checks }: { checks: DeliveryChecks | null }) {
+function logisticsStatus(operation: DeliveryChecks["gerencia"], sentAt: string | null, delivered: boolean) {
+  if (sentAt) return "listo";
+  if (delivered) return "sin_registro";
+  return operation === "listo" ? "pendiente" : "bloqueado";
+}
+
+export function getDeliveryProgress(checks: DeliveryChecks, sentAt: string | null) {
+  const done = deliverySteps.filter(step => checks[step.id] === "listo").length + Number(Boolean(sentAt));
+  return { done, total: progressSteps.length };
+}
+
+export function DeliveryProgress({ checks, sentAt, delivered }: { checks: DeliveryChecks | null; sentAt: string | null; delivered: boolean }) {
   if (!checks) return <span className="text-muted-foreground">—</span>;
-  const done = deliverySteps.filter(step => checks[step.id] === "listo").length;
-  return <div className="flex min-w-0 items-center gap-1.5" aria-label={done + " de 4 controles listos"}>
-    <div className="grid flex-1 grid-cols-4 gap-0.5 sm:gap-1">
-      {deliverySteps.map(({id, label, icon: Icon}) => {
-        const status = checks[id];
-        return <span key={id} title={label + " · " + checkNames[status]}
-          className={cn("grid h-2 place-items-center rounded-sm border sm:h-6",checkTone[status])}>
+  const { done, total } = getDeliveryProgress(checks, sentAt);
+  return <div className="flex min-w-0 items-center gap-1.5" aria-label={`${done} de ${total} controles listos`}>
+    <div className="grid flex-1 grid-cols-5 gap-0.5 sm:gap-1">
+      {progressSteps.map(({id, label, icon: Icon}) => {
+        const status = id === "logistica" ? logisticsStatus(checks.gerencia, sentAt, delivered) : checks[id];
+        return <span key={id} title={label + " · " + (status === "sin_registro" ? "Sin registro de envío" : checkNames[status])}
+          className={cn("grid h-2 place-items-center rounded-sm border sm:h-6",checkTone[status === "sin_registro" ? "pendiente" : status])}>
           {status === "listo" ? <Check className="hidden size-3.5 sm:block" /> : <Icon className="hidden size-3 sm:block" />}
         </span>;
       })}
     </div>
-    <span className="shrink-0 font-semibold tabular-nums text-[11px]">{done}/4</span>
+    <span className="shrink-0 font-semibold tabular-nums text-[11px]">{done}/{total}</span>
   </div>;
 }
 const deliveryStageLabel = (stage: DeliveryDetail["historial"][number]["etapa"]) =>
-  stage === "logistica" ? "Logística" : stage === "autorizada" ? "Autorización" : deliverySteps.find(step => step.id === stage)?.label;
+  progressSteps.find(step => step.id === (stage === "autorizada" ? "gerencia" : stage))?.label;
 
 function useDeliveryPeople(unitId: string, enabled: boolean, purpose: "mention" | "assign") {
   const { user } = useAuth();
@@ -220,13 +233,14 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
       aria-label="Observación del control" placeholder={substitute ? "Motivo de la intervención administrativa" : "Observación (opcional)"} />
     <MentionPicker unitId={order.id} selected={mentions} onChange={setMentions} />
   </>;
-  const completed = deliverySteps.filter(step => order.controles[step.id] === "listo").length;
+  const { done, total } = getDeliveryProgress(order.controles, order.enviado_en);
+  const dispatchStatus = logisticsStatus(order.controles.gerencia, order.enviado_en, readOnly);
   if (editingSettings && order.personas.admin) return <AdminControl order={order} busy={busy} save={save} />;
   return <div className="space-y-4">
     <section className="overflow-hidden rounded-lg border bg-card" aria-label="Controles de entrega">
       <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">
         <h3 className="text-sm font-semibold">Controles de entrega</h3>
-        <span className="text-xs tabular-nums text-muted-foreground">{completed} de {deliverySteps.length} listos</span>
+        <span className="text-xs tabular-nums text-muted-foreground">{done} de {total} listos</span>
       </div>
       <div className="divide-y">
       {deliverySteps.map(({id, label, icon: Icon}) => {
@@ -239,8 +253,8 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
           <span className="min-w-0 flex-1">
             <span className="block break-words text-sm font-medium">{label}</span>
             <span className="block break-words text-xs text-muted-foreground">
-              {id === "documentos" || !order.regularizaciones?.[id] ? order.personas[id].nombre || "Sin responsable" : null}
-              {order.regularizaciones?.[id] && `${id === "documentos" ? " · " : ""}Fuera de SIG · ${deliveryTaskDate(order.regularizaciones[id])}`}
+              {(order.personas[id].nombre || "Sin responsable").toLocaleUpperCase("es-PY")}
+              {order.regularizaciones?.[id] && ` · Fuera de SIG · ${deliveryTaskDate(order.regularizaciones[id])}`}
             </span>
           </span>
           <Badge variant="outline" className={cn("shrink-0 text-[11px]",checkTone[status])}>{checkNames[status]}</Badge>
@@ -253,18 +267,26 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
             onClick={() => { setChosen(id); setReason(""); setMentions([]); }}>{contents}</button>
           : <div key={id} className={style}>{contents}</div>;
       })}
+      <div className="flex min-h-12 items-center gap-2.5 border-l-2 border-l-transparent px-3 py-2">
+        <span className={cn("grid size-8 shrink-0 place-items-center rounded-md border",checkTone[dispatchStatus === "sin_registro" ? "pendiente" : dispatchStatus])}>
+          {dispatchStatus === "listo" ? <Check className="size-4" aria-hidden="true" /> : <Truck className="size-4" aria-hidden="true" />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium">Logística</span>
+          <span className="block break-words text-xs text-muted-foreground">ÁNGELA KNORST</span>
+        </span>
+        {!readOnly && order.puede_enviar && dispatchStatus === "pendiente"
+          ? <Button type="button" size="sm" onClick={() => dispatch.mutate(order.id)} disabled={dispatch.isPending}>
+              <Check aria-hidden="true" />Confirmar envío
+            </Button>
+          : <Badge variant="outline" className={cn("shrink-0 text-[11px]", checkTone[dispatchStatus === "sin_registro" ? "pendiente" : dispatchStatus])}>
+              {dispatchStatus === "listo" ? "Enviado" : dispatchStatus === "sin_registro" ? "Sin registro" : checkNames[dispatchStatus]}
+            </Badge>}
+      </div>
       </div>
     </section>
-    {(order.enviado_en || !readOnly && order.controles.gerencia === "listo") && <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Truck className="size-4 text-primary" />
-        <span className="font-semibold">{order.enviado_en ? "Enviado" : "Pendiente de despacho"}</span>
-        <span className="text-xs text-muted-foreground">Ángela Knorst</span>
-      </div>
-      {!readOnly && order.puede_enviar && <Button size="sm" onClick={() => dispatch.mutate(order.id)} disabled={dispatch.isPending}>Marcar enviado</Button>}
-    </section>}
     {!readOnly && order.disponible && order.control.bloqueada && <div className="space-y-2 rounded-lg border border-red-200 bg-card p-3">
-      <h3 className="text-sm font-semibold text-destructive">Bloqueos para Servicios</h3>
+      <h3 className="text-sm font-semibold text-destructive">Bloqueos de Posventa</h3>
       <ul className="space-y-1 text-xs">
         {order.control.pendientes.map(p => <li key={p.id}>{pendingTypes[p.tipo] ?? p.tipo} · {p.pendiente}</li>)}
         {order.control.maquinas.flatMap(m => m.chasis
@@ -319,8 +341,7 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
           <Select value={commentStep} onValueChange={value => setCommentStep(value as typeof commentStep)}>
             <SelectTrigger className="sm:max-w-64" aria-label="Etapa de la observación"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {deliverySteps.map(step => <SelectItem key={step.id} value={step.id}>{step.label}</SelectItem>)}
-              <SelectItem value="logistica">Logística</SelectItem>
+              {progressSteps.map(step => <SelectItem key={step.id} value={step.id}>{step.label}</SelectItem>)}
             </SelectContent>
           </Select>
           <Textarea aria-label="Observación del historial" placeholder="Escribí una observación…" rows={2} required maxLength={2000}

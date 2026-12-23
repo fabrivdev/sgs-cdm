@@ -347,6 +347,7 @@ try {
     UPDATE public.maquinaria_unidades_operacion SET estado='DISPONIBLE' WHERE id='${pendingUnit}';
   `);
   await db.exec(await readFile(new URL("../supabase/migrations/20261222190000_machine_delivery_documentation_checklist.sql",import.meta.url),"utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/20261223120000_simplify_delivery_bank_review.sql",import.meta.url),"utf8"));
   assert.deepEqual(await rows("SELECT * FROM public.user_seccion_acceso"),[{user_id:coordinatorUser,seccion_id:"entregas.aprobaciones"}]);
   assert.ok((await inbox("todas")).some(row=>row.id===historical && row.entregada_en));
   assert.equal((await inbox("todas")).some(row=>row.id===billedUnit),false);
@@ -357,9 +358,10 @@ try {
   assert.equal((await stage(pendingUnit)).personas.documentos.nombre,"Blanca Silva");
   await assert.rejects(save(pendingUnit,"documentos"),/Completá y confirmá/);
   const cash={modalidad:"contado",importe:"25",momento:"antes_factura",cobro:"recibido",medio:"transferencia",referencia:"REC-01"};
-  const bank={modalidad:"banco",importe:"35",banco_aprobado:true,desembolso:"pendiente"};
+  const bank={modalidad:"banco",importe:"35",desembolso:"pendiente"};
   const credit={modalidad:"credito",importe:"40",riesgos:true,contrato:true,pagare:true};
   const approve = (partes,mes_facturacion="2099-06")=>save(pendingUnit,"documentos",{documentacion:{revisado:true,partes,mes_facturacion}});
+  await assert.rejects(approve([cash,{...bank,desembolso:""},credit]),/estado del cobro/);
   await assert.rejects(approve([cash,bank,{...credit,pagare:false}]),/contrato y pagaré/);
   await assert.rejects(approve([cash,bank,{...credit,importe:"39.99"}]),/deben sumar/);
   await assert.rejects(approve([cash,bank,credit],"2099-04"),/igual o posterior/);

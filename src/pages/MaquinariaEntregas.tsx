@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { FiltersBar, FilterSelect } from "@/components/filters/FiltersBar";
 import { PageHeader, PageShell } from "@/components/layout/AppPrimitives";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
-import { DeliveryApprovals, DeliveryProgress, type DeliveryChecks, type DeliveryOrder } from "@/components/parque/DeliveryApprovals";
+import { DeliveryApprovals, DeliveryProgress, getDeliveryProgress, type DeliveryChecks, type DeliveryOrder } from "@/components/parque/DeliveryApprovals";
 import { PendingIndicators, type DeliveryPendingOrigin, type DeliveryPendingSummary } from "@/components/parque/PendingIndicators";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,10 +37,10 @@ const availabilityOptions = [
 ];
 const checkOptions = [
   { value: "todas", label: "Todos" },
-  { value: "documentos", label: "Documentación pendiente" },
-  { value: "servicios", label: "Preparación pendiente" },
-  { value: "bloqueada", label: "Servicios en espera" },
-  { value: "gerencia", label: "Lista para autorizar" },
+  { value: "documentos", label: "Financiero pendiente" },
+  { value: "servicios", label: "Posventa pendiente" },
+  { value: "bloqueada", label: "Posventa en espera" },
+  { value: "gerencia", label: "Operación pendiente" },
 ];
 const dateOptions = [
   { value: "todas", label: "Cualquier fecha" },
@@ -110,8 +110,13 @@ const columns: CompactListColumn<DeliveryUnit>[] = [
     value:r=>(r.pendingSummary?.reduce((sum,item)=>sum+item.cantidad,0) ?? 0)>0 ? "Con pendientes" : "—",
     render:r=><PendingIndicators summary={r.pendingSummary} status={r.pendingStatus} origins={r.pendingOrigins}/> },
   { key:"estado",label:"Estado",kind:"text",width:"w-[122px]",align:"center",className:rightCell,headerClassName:rightCell,value:statusLabel,render:r=><Availability row={r}/> },
-  { key:"pasos",label:"Progreso",kind:"text",width:"w-[188px]",align:"center",className:rightCell,headerClassName:rightCell,value:r=>r.controles ? Object.values(r.controles).filter(c=>c==="listo").length+"/4" : "—",
-    render:r=><div className="mx-auto max-w-[148px]"><DeliveryProgress checks={r.controles}/></div> },
+  { key:"pasos",label:"Progreso",kind:"text",width:"w-[188px]",align:"center",className:rightCell,headerClassName:rightCell,
+    value:r=>{
+      if (!r.controles) return "—";
+      const { done, total } = getDeliveryProgress(r.controles, r.enviado_en);
+      return `${done}/${total}`;
+    },
+    render:r=><div className="mx-auto max-w-[148px]"><DeliveryProgress checks={r.controles} sentAt={r.enviado_en} delivered={r.stock==="entregada"}/></div> },
   { key:"fecha",label:"Entrega prevista",kind:"text",width:"w-[140px]",hiddenBelow:"xl",align:"center",headerClassName:rightCell,value:r=>dateLabel(r.fecha),className:rightCell+" tabular-nums" },
 ];
 const mobileColumns: CompactListColumn<DeliveryUnit>[] = [

@@ -41,6 +41,7 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
     },
   ];
   const origin = { ...units[0], id: "origin", np: "NP0351", modelo: "JAGUAR 950", chasis: "50205288" };
+  let sentAt: string | null = null;
   mocks.rpc.mockClear().mockImplementation(async (name, args) => {
     const unit = [...units,origin].find(row => row.id === args.p_unidad);
     if (name === "maquinaria_marcas_bandeja_entregas") return { data: [{ marca: "CLAAS" }] };
@@ -52,8 +53,14 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
     ] };
     if (name === "maquinaria_bandeja_entrega_unidades") return { data: units };
     if (name === "maquinaria_ver_entrega_fisica") return { data: { ...unit, registro: null, puede_registrar: false } };
+    if (name === "maquinaria_marcar_entrega_enviada" && unit?.id === origin.id) {
+      sentAt = "2026-12-23T14:00:00Z";
+      return { data: null };
+    }
     if (name === "maquinaria_ver_aprobacion_maquina") return { data: {
-      ...unit, disponible: true, accion_mia: true, historial: [], controles, venta_documentacion: { importe: "100.00", moneda: "USD" },
+      ...unit, disponible: true, accion_mia: true, historial: [], venta_documentacion: { importe: "100.00", moneda: "USD" },
+      controles: unit?.id === origin.id ? { comercial: "listo", documentos: "listo", servicios: "listo", gerencia: "listo" } : controles,
+      puede_enviar: unit?.id === origin.id && !sentAt, enviado_en: unit?.id === origin.id ? sentAt : null,
       acciones: { comercial: true, documentos: true, servicios: false, gerencia: false },
       personas: { admin: true, comercial: { nombre: "Administración", mio: true },
         documentos: { nombre: "Blanca Silva" }, servicios: { nombre: "Juliana Beck" }, gerencia: { nombre: "Diego Barreiro" } },
@@ -68,7 +75,7 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   await within(table).findByRole("cell", { name: "LEXION 7600" });
   expect(within(table).getAllByRole("row")).toHaveLength(3);
   expect(within(table).queryByText("Juliana Beck")).toBeNull();
-  expect(within(table).getByLabelText("1 de 4 controles listos")).toBeTruthy();
+  expect(within(table).getByLabelText("1 de 5 controles listos")).toBeTruthy();
   expect(within(table).getByRole("cell", { name: "LEXION 7600" })).toBeTruthy();
   expect(within(table).getByRole("cell", { name: "CONVIO 1230" })).toBeTruthy();
   const pendingButtons = await within(table).findAllByRole("button",{name:"2 pendientes de la máquina · Vínculo a NP0351"});
@@ -81,16 +88,19 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   const originPanel = await screen.findByRole("dialog");
   expect(await within(originPanel).findByRole("heading",{name:"NP0351 · JAGUAR 950"})).toBeTruthy();
   expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_ver_entrega_fisica",{p_unidad:"origin"});
+  fireEvent.click(await within(originPanel).findByRole("button", { name: "Confirmar envío" }));
+  expect(await within(originPanel).findByText("5 de 5 listos")).toBeTruthy();
+  expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_marcar_entrega_enviada", { p_unidad: "origin" });
   fireEvent.click(within(originPanel).getByRole("button",{name:"Cerrar"}));
   fireEvent.click(within(table).getByRole("button", { name: /abrir NP001 LEXION/i }));
 
   const panel = await screen.findByRole("dialog");
-  expect(await within(panel).findByText("Juliana Beck")).toBeTruthy();
+  expect(await within(panel).findByText("JULIANA BECK")).toBeTruthy();
   expect(within(panel).getByRole("button", { name: /guardar fecha/i })).toBeTruthy();
   expect(within(panel).queryByText("Adjuntar factura")).toBeNull();
-  fireEvent.click(within(panel).getByRole("button", { name: /documentación/i }));
-  expect(within(panel).getByRole("button", { name: /aprobar documentación/i })).toBeTruthy();
-  expect((within(panel).getByRole("button", { name: /aprobar documentación/i }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(within(panel).getByRole("button", { name: /financiero/i }));
+  expect(within(panel).getByRole("button", { name: /dar ok financiero/i })).toBeTruthy();
+  expect((within(panel).getByRole("button", { name: /dar ok financiero/i }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(within(panel).getByRole("button", { name: "Agregar Crédito directo" }));
   const creditAmount = within(panel).getByLabelText("Importe de Crédito directo") as HTMLInputElement;
   expect(creditAmount.value).toBe("100,00");
@@ -98,6 +108,7 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   fireEvent.click(within(panel).getByRole("button", { name: "Agregar Financiación bancaria" }));
   expect(within(panel).queryByLabelText("Importe de Crédito directo")).toBeNull();
   expect((within(panel).getByLabelText("Importe de Financiación bancaria") as HTMLInputElement).value).toBe("40,00");
+  expect(within(panel).queryByRole("checkbox", { name: /banco aprobó/i })).toBeNull();
   fireEvent.click(within(panel).getByRole("button", { name: "Quitar Financiación bancaria" }));
   fireEvent.click(within(panel).getByRole("button", { name: /Crédito directo.*Pendiente/ }));
   expect((within(panel).getByLabelText("Importe de Crédito directo") as HTMLInputElement).value).toBe("60");
@@ -105,16 +116,16 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   fireEvent.click(within(panel).getByRole("checkbox", { name: "Riesgos aprobó el importe" }));
   fireEvent.click(within(panel).getByRole("checkbox", { name: "Contrato firmado" }));
   fireEvent.click(within(panel).getByRole("checkbox", { name: "Revisé todos los tramos antes de la entrega" }));
-  expect((within(panel).getByRole("button", { name: /aprobar documentación/i }) as HTMLButtonElement).disabled).toBe(true);
+  expect((within(panel).getByRole("button", { name: /dar ok financiero/i }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(within(panel).getByRole("checkbox", { name: "Pagaré firmado" }));
   fireEvent.click(within(panel).getByRole("checkbox", { name: "Revisé todos los tramos antes de la entrega" }));
   fireEvent.change(within(panel).getByRole("textbox", { name: "Observación del control" }), { target: { value: "Intervención administrativa" } });
-  expect((within(panel).getByRole("button", { name: /aprobar documentación/i }) as HTMLButtonElement).disabled).toBe(false);
-  expect(within(panel).getByText("Blanca Silva")).toBeTruthy();
+  expect((within(panel).getByRole("button", { name: /dar ok financiero/i }) as HTMLButtonElement).disabled).toBe(false);
+  expect(within(panel).getByText("BLANCA SILVA")).toBeTruthy();
   const observation = within(panel).getByRole("button", { name: "Agregar observación" });
   expect(observation.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(observation);
-  expect(within(panel).getByLabelText("Etapa de la observación").textContent).toBe("Documentación");
+  expect(within(panel).getByLabelText("Etapa de la observación").textContent).toBe("Financiero");
   expect(within(panel).getByRole("button", { name: "Guardar observación" })).toBeTruthy();
   fireEvent.click(observation);
   expect(within(panel).queryByRole("button", { name: "Guardar observación" })).toBeNull();
@@ -156,10 +167,11 @@ it("regulariza solo los controles con fecha y los muestra en el historial de la 
   const panel = await screen.findByRole("dialog");
   fireEvent.click(await within(panel).findByText("Regularizar entrega anterior"));
   expect(within(panel).queryByText("Pendiente de despacho")).toBeNull();
-  fireEvent.change(within(panel).getByLabelText("Documentación"), { target: { value: "2026-06-10" } });
+  expect(within(panel).queryByRole("button", { name: "Confirmar envío" })).toBeNull();
+  fireEvent.change(within(panel).getByLabelText("Financiero"), { target: { value: "2026-06-10" } });
   fireEvent.change(within(panel).getByLabelText("Respaldo de los controles"), { target: { value: "Acta revisada" } });
   fireEvent.click(within(panel).getByRole("button", { name: "Guardar regularización" }));
-  expect(await within(panel).findByText("Confirmado fuera de SIG · Documentación · Administrador")).toBeTruthy();
+  expect(await within(panel).findByText("Confirmado fuera de SIG · Financiero · Administrador")).toBeTruthy();
   expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_regularizar_entrega_anterior", {
     p_unidad: "u1", p_fechas: { documentos: "2026-06-10" }, p_motivo: "Acta revisada",
   });

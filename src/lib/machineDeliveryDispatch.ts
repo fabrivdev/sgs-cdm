@@ -43,6 +43,7 @@ export function useConfirmDeliveryDispatch() {
       void client.invalidateQueries({ queryKey: alertKey });
       void client.invalidateQueries({ queryKey: ["machine-delivery-unit-approval"] });
       void client.invalidateQueries({ queryKey: ["machine-delivery-units-inbox"] });
+      void client.invalidateQueries({ queryKey: ["machine-delivery-physical-unit"] });
       toast.success("Envío registrado");
     },
     onError: error => toast.error(error.message),

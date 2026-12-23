@@ -53,7 +53,7 @@ function Choice({ label, choices, value, onChange }: {
 function validPart(part: Part) {
   if (cents(part.importe) <= 0n) return false;
   if (part.modalidad === "credito") return part.riesgos === true && part.contrato === true && part.pagare === true;
-  if (part.modalidad === "banco") return part.banco_aprobado === true && Boolean(part.desembolso);
+  if (part.modalidad === "banco") return Boolean(part.desembolso);
   return Boolean(part.momento && (part.cobro === "recibido"
     ? part.medio && String(part.referencia ?? "").trim()
     : part.cobro === "pendiente" && part.fecha_cobro));
@@ -62,7 +62,7 @@ function validPart(part: Part) {
 export function DocumentationSummary({ documentation }: { documentation: ApprovedDocumentation }) {
   return <Collapsible className="rounded-lg border bg-card p-3">
     <CollapsibleTrigger asChild>
-      <Button type="button" variant="outline" size="sm"><FileCheck2 aria-hidden="true" />Ver revisión de documentación</Button>
+      <Button type="button" variant="outline" size="sm"><FileCheck2 aria-hidden="true" />Ver revisión financiera</Button>
     </CollapsibleTrigger>
     <CollapsibleContent>
       <ul className="mt-2 divide-y text-sm">
@@ -70,7 +70,7 @@ export function DocumentationSummary({ documentation }: { documentation: Approve
           <p className="font-medium">{modalities.find(item => item.id === part.modalidad)?.label} · {formatAmount(cents(part.importe), documentation.moneda)}</p>
           {part.modalidad === "credito" && <p className="text-xs text-muted-foreground">Riesgos aprobado · Contrato y pagaré firmados</p>}
           {part.modalidad === "banco" && <p className="text-xs text-muted-foreground">
-            Banco aprobado · Contado · Desembolso {part.desembolso === "recibido" ? "recibido" : "pendiente"}
+            Registrado como contado · {part.desembolso === "recibido" ? "Pago recibido" : "Pendiente de cobro"}
           </p>}
           {part.modalidad === "contado" && <div className="space-y-1 text-xs text-muted-foreground">
             <p>{part.momento === "antes_factura" ? "Antes de facturar" : "Después de entregar"}</p>
@@ -131,7 +131,7 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
   }
 
   return <form className="space-y-3 rounded-lg border bg-card p-3" onSubmit={submit}>
-    <h3 className="text-sm font-semibold">Revisión de documentación</h3>
+    <h3 className="text-sm font-semibold">Revisión financiera</h3>
     {expected > 0n ? <dl className="grid grid-cols-2 gap-3 rounded-md bg-muted/55 px-3 py-2.5">
       <div className="min-w-0">
         <dt className="text-xs text-muted-foreground">Total de la máquina</dt>
@@ -188,8 +188,7 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
             </div>}
             {id === "banco" && <>
               <p className="text-xs text-muted-foreground">Este tramo se registra como contado.</p>
-              <Confirm checked={part.banco_aprobado === true} onChange={set("banco_aprobado")}>Banco aprobó el importe</Confirm>
-              <Choice label="Desembolso" choices={[["recibido", "Recibido"], ["pendiente", "Pendiente"]]} value={field("desembolso")} onChange={set("desembolso")} />
+              <Choice label="Estado del cobro" choices={[["recibido", "Pago recibido"], ["pendiente", "Pendiente de cobro"]]} value={field("desembolso")} onChange={set("desembolso")} />
             </>}
             {id === "credito" && <>
               <Confirm checked={part.riesgos === true} onChange={set("riesgos")}>Riesgos aprobó el importe</Confirm>
@@ -216,7 +215,7 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
       <Confirm checked={reviewed} onChange={setReviewed}>Revisé todos los tramos antes de la entrega</Confirm>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {matches && completeParts < paidParts.length && <p className="mr-auto text-xs text-muted-foreground">Completá las modalidades pendientes.</p>}
-        <Button size="sm" disabled={!canSave}>Aprobar documentación</Button>
+        <Button size="sm" disabled={!canSave}>Dar OK financiero</Button>
       </div>
     </div>
   </form>;

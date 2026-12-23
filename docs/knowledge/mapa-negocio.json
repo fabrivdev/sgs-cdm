@@ -2904,7 +2904,7 @@
       "id": "entregas.aprobaciones",
       "title": "Aprobaciones de entrega",
       "module": "parque",
-      "description": "Una fila por máquina con cuatro controles visibles y permiso entregas.aprobaciones. El administrador registra la fecha. Documentación y Servicios pueden avanzar en paralelo por unidad. Gerencia autoriza cuando los controles están completos y SIG avisa a Logística en la campana. El envío queda en el historial y la factura se adjunta desde Operaciones. Los filtros de disponibilidad, marca, control y fecha se aplican antes de paginar. La casilla Pendientes resume los abiertos por máquina y tipo. El control de Servicios usa el mismo vínculo por unidad.",
+      "description": "Una fila por máquina con cinco controles visibles y permiso entregas.aprobaciones. En Entrega, Administración registra la fecha. Financiero y Posventa pueden avanzar en paralelo por unidad. La financiación bancaria cuenta como contado y registra el estado del cobro. Operación autoriza y SIG avisa a Logística en la campana. Logística confirma el envío con un botón y SIG lo guarda en el historial. La factura se adjunta desde Operaciones. Los filtros de disponibilidad, marca, control y fecha se aplican antes de paginar. La casilla Pendientes resume los abiertos por máquina y tipo. Posventa usa el mismo vínculo por unidad.",
       "sources": [
         "docs/knowledge/Aprobacion-entrega-maquinas.md",
         "src/pages/MaquinariaEntregas.tsx",
@@ -2918,7 +2918,8 @@
         "supabase/migrations/20261221120000_regularize_previous_machine_deliveries.sql",
         "supabase/migrations/20261222170000_fix_machine_delivery_partial_billing.sql",
         "supabase/migrations/20261222180000_assign_delivery_documentation_to_blanca.sql",
-        "supabase/migrations/20261222190000_machine_delivery_documentation_checklist.sql"
+        "supabase/migrations/20261222190000_machine_delivery_documentation_checklist.sql",
+        "supabase/migrations/20261223120000_simplify_delivery_bank_review.sql"
       ]
     },
     {
