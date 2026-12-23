@@ -1,5 +1,7 @@
 # Parque y operaciones
 
+Operativo y Jefatura con Parque habilitado pueden consultar máquinas, clientes, contactos y última actividad del parque de todas las sucursales. Cada sección conserva su permiso de acceso. La gestión de máquinas por Jefatura sigue limitada a su sucursal y a las fichas sin sucursal. El alcance de lectura está definido en `20261223140000_park_read_all_branches_for_assigned_roles.sql`.
+
 La columna **Entrega** de Operaciones muestra un check por unidad cuando Logística confirma su envío en Aprobaciones o un administrador registra la fecha de un envío anterior con su respaldo. La máquina sigue visible bajo **Facturación → Pendientes** hasta que se confirme su factura. La descripción del check indica cómo se registró el envío.
 
 ## Pendientes de entrega
