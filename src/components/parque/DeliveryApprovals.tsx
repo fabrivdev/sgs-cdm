@@ -13,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { deliveryTaskDate } from "@/lib/machineDeliveryTasks";
 import { useConfirmDeliveryDispatch } from "@/lib/machineDeliveryDispatch";
 import { cn } from "@/lib/utils";
+import { DeliveryDocumentation, DocumentationSummary, type ApprovedDocumentation, type DeliveryDocumentationData, type DeliverySale } from "./DeliveryDocumentation";
 
 export const deliverySteps = [
   { id: "comercial", label: "Fecha de entrega", action: "Guardar fecha", icon: CalendarDays },
@@ -24,7 +25,7 @@ type Step = typeof deliverySteps[number]["id"];
 type Action = Step | "devolver" | "responsable" | "comentario" | "enviada" | "regularizacion";
 export type DeliveryChecks = Record<Step, "listo" | "pendiente" | "bloqueado">;
 type ControlDates = Partial<Record<Step,string>>;
-type ActionData = Record<string, string | string[] | ControlDates>;
+type ActionData = Record<string, string | string[] | ControlDates | DeliveryDocumentationData>;
 export type DeliveryOrder = {
   id: string; np: string; cliente: string | null; modelos: string; unidades: number;
   fecha: string | null; etapa: Step | "autorizada"; bloqueada: boolean; accion_mia: boolean; responsable: string | null;
@@ -32,6 +33,8 @@ export type DeliveryOrder = {
 type Owner = { nombre: string | null; mio: boolean };
 type DeliveryDetail = DeliveryOrder & {
   version: number | null; disponible: boolean;
+  venta_documentacion?: DeliverySale;
+  documentacion?: ApprovedDocumentation | null;
   controles: DeliveryChecks; acciones: Record<Step, boolean>; enviado_en: string | null; puede_enviar: boolean;
   regularizar_hasta?: string | null;
   regularizaciones?: ControlDates;
@@ -231,7 +234,8 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
           <span className="min-w-0 flex-1">
             <span className="block break-words text-sm font-medium">{label}</span>
             <span className="block break-words text-xs text-muted-foreground">
-              {order.regularizaciones?.[id] ? `Fuera de SIG · ${deliveryTaskDate(order.regularizaciones[id])}` : order.personas[id].nombre || "Sin responsable"}
+              {id === "documentos" || !order.regularizaciones?.[id] ? order.personas[id].nombre || "Sin responsable" : null}
+              {order.regularizaciones?.[id] && `${id === "documentos" ? " · " : ""}Fuera de SIG · ${deliveryTaskDate(order.regularizaciones[id])}`}
             </span>
           </span>
           <Badge variant="outline" className={cn("shrink-0 text-[11px]",checkTone[status])}>{checkNames[status]}</Badge>
@@ -246,13 +250,13 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
       })}
       </div>
     </section>
-    {(order.enviado_en || order.controles.gerencia === "listo") && <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3">
+    {(order.enviado_en || !readOnly && order.controles.gerencia === "listo") && <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Truck className="size-4 text-primary" />
         <span className="font-semibold">{order.enviado_en ? "Enviado" : "Pendiente de despacho"}</span>
         <span className="text-xs text-muted-foreground">Ángela Knorst</span>
       </div>
-      {order.puede_enviar && <Button size="sm" onClick={() => dispatch.mutate(order.id)} disabled={dispatch.isPending}>Marcar enviado</Button>}
+      {!readOnly && order.puede_enviar && <Button size="sm" onClick={() => dispatch.mutate(order.id)} disabled={dispatch.isPending}>Marcar enviado</Button>}
     </section>}
     {!readOnly && order.disponible && order.control.bloqueada && <div className="space-y-2 rounded-lg border border-red-200 bg-card p-3">
       <h3 className="text-sm font-semibold text-destructive">Bloqueos para Servicios</h3>
@@ -263,7 +267,15 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
           : [<li key={m.id}>Falta identificar el chasis</li>])}
       </ul>
     </div>}
-    {!readOnly && active && order.acciones[active.id] && <form className="space-y-3 rounded-lg border bg-card p-3" onSubmit={event => {
+    {!readOnly && active?.id === "documentos" && order.acciones.documentos &&
+      <DeliveryDocumentation sale={order.venta_documentacion} deliveryDate={order.fecha}
+        disabled={busy || substitute && !reason.trim()}
+        save={documentacion => save("documentos", { documentacion, motivo: reason, menciones: mentions })}>
+        <Textarea rows={2} maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} required={substitute}
+          aria-label="Observación del control" placeholder={substitute ? "Motivo de la intervención administrativa" : "Observación (opcional)"} />
+        <MentionPicker unitId={order.id} selected={mentions} onChange={setMentions} />
+      </DeliveryDocumentation>}
+    {!readOnly && active && active.id !== "documentos" && order.acciones[active.id] && <form className="space-y-3 rounded-lg border bg-card p-3" onSubmit={event => {
       event.preventDefault(); save(active.id, { fecha: date, motivo: reason, menciones: mentions });
     }}>
       <h3 className="text-sm font-semibold">{active.label}</h3>
@@ -281,6 +293,7 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
     </form>}
     {readOnly && order.personas.admin && order.regularizar_hasta &&
       <RegularizePreviousDelivery checks={order.controles} deliveredOn={order.regularizar_hasta} busy={busy} save={save} />}
+    {order.documentacion && <DocumentationSummary documentation={order.documentacion} />}
     <Collapsible className="rounded-lg border bg-card" onOpenChange={open => {
       if (open) setCommentStep(chosen ?? (order.etapa === "autorizada" ? "logistica" : order.etapa));
     }}>

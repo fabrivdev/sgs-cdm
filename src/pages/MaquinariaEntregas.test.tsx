@@ -53,7 +53,7 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
     if (name === "maquinaria_bandeja_entrega_unidades") return { data: units };
     if (name === "maquinaria_ver_entrega_fisica") return { data: { ...unit, registro: null, puede_registrar: false } };
     if (name === "maquinaria_ver_aprobacion_maquina") return { data: {
-      ...unit, disponible: true, accion_mia: true, historial: [], controles,
+      ...unit, disponible: true, accion_mia: true, historial: [], controles, venta_documentacion: { importe: "100.00", moneda: "USD" },
       acciones: { comercial: true, documentos: true, servicios: false, gerencia: false },
       personas: { admin: true, comercial: { nombre: "Administración", mio: true },
         documentos: { nombre: "Blanca Silva" }, servicios: { nombre: "Juliana Beck" }, gerencia: { nombre: "Diego Barreiro" } },
@@ -90,6 +90,17 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   expect(within(panel).queryByText("Adjuntar factura")).toBeNull();
   fireEvent.click(within(panel).getByRole("button", { name: /documentación/i }));
   expect(within(panel).getByRole("button", { name: /aprobar documentación/i })).toBeTruthy();
+  expect((within(panel).getByRole("button", { name: /aprobar documentación/i }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(within(panel).getByRole("checkbox", { name: "Crédito directo" }));
+  fireEvent.change(within(panel).getByLabelText("Importe de Crédito directo"), { target: { value: "100" } });
+  fireEvent.click(within(panel).getByRole("checkbox", { name: "Riesgos aprobó el importe" }));
+  fireEvent.click(within(panel).getByRole("checkbox", { name: "Contrato firmado" }));
+  fireEvent.click(within(panel).getByRole("checkbox", { name: "Revisé todos los tramos antes de la entrega" }));
+  expect((within(panel).getByRole("button", { name: /aprobar documentación/i }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(within(panel).getByRole("checkbox", { name: "Pagaré firmado" }));
+  fireEvent.click(within(panel).getByRole("checkbox", { name: "Revisé todos los tramos antes de la entrega" }));
+  fireEvent.change(within(panel).getByRole("textbox", { name: "Observación del control" }), { target: { value: "Intervención administrativa" } });
+  expect((within(panel).getByRole("button", { name: /aprobar documentación/i }) as HTMLButtonElement).disabled).toBe(false);
   expect(within(panel).getByText("Blanca Silva")).toBeTruthy();
   const observation = within(panel).getByRole("button", { name: "Agregar observación" });
   expect(observation.getAttribute("aria-expanded")).toBe("false");
@@ -111,7 +122,7 @@ it("regulariza solo los controles con fecha y los muestra en el historial de la 
   };
   const detail = {
     ...unit, version: null, disponible: false, historial: [],
-    controles: { comercial: "listo", documentos: "pendiente", servicios: "pendiente", gerencia: "pendiente" },
+    controles: { comercial: "listo", documentos: "pendiente", servicios: "pendiente", gerencia: "listo" },
     acciones: { comercial: false, documentos: false, servicios: false, gerencia: false },
     personas: { admin: true, comercial: { nombre: "Administración" }, documentos: { nombre: "Administración" },
       servicios: { nombre: "Juliana Beck" }, gerencia: { nombre: "Diego Barreiro" } },
@@ -135,6 +146,7 @@ it("regulariza solo los controles con fecha y los muestra en el historial de la 
   </MemoryRouter></QueryClientProvider>);
   const panel = await screen.findByRole("dialog");
   fireEvent.click(await within(panel).findByText("Regularizar entrega anterior"));
+  expect(within(panel).queryByText("Pendiente de despacho")).toBeNull();
   fireEvent.change(within(panel).getByLabelText("Documentación"), { target: { value: "2026-06-10" } });
   fireEvent.change(within(panel).getByLabelText("Respaldo de los controles"), { target: { value: "Acta revisada" } });
   fireEvent.click(within(panel).getByRole("button", { name: "Guardar regularización" }));

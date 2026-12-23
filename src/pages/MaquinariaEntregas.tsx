@@ -83,14 +83,15 @@ const pageSize = 20;
 const dateLabel = (date: string | null) => date ? deliveryTaskDate(date) : "—";
 const monthLabel = (month: string) => new Intl.DateTimeFormat("es-PY",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(month+"T00:00:00Z"));
 function statusLabel(row: DeliveryUnit) {
+  if (row.stock === "entregada" || row.stock === "anulada") return stockBadge[row.stock][0];
   if (row.enviado_en) return "Enviada";
-  if (row.etapa === "autorizada" && row.stock !== "entregada") return "Autorizada";
+  if (row.etapa === "autorizada") return "Autorizada";
   return stockBadge[row.stock][0];
 }
 
 function Availability({ row }: { row: DeliveryUnit }) {
   const label = statusLabel(row);
-  const tone = row.enviado_en || row.etapa === "autorizada" ? stockBadge.entregada[1] : stockBadge[row.stock][1];
+  const tone = label === "Enviada" || label === "Autorizada" ? stockBadge.entregada[1] : stockBadge[row.stock][1];
   return <Badge className={`whitespace-nowrap text-[10px] ${tone}`} variant="outline">{label}</Badge>;
 }
 function Billing({ row }: { row: DeliveryUnit }) {
@@ -126,7 +127,7 @@ export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
   const client = useQueryClient();
   const [editing,setEditing] = useState(false);
   const [date,setDate] = useState(detail.registro?.fecha ?? "");
-  const [month,setMonth] = useState(detail.registro?.mes_facturacion_previsto?.slice(0,7) ?? "");
+  const [month,setMonth] = useState(detail.mes_facturacion_previsto?.slice(0,7) ?? "");
   const [reason,setReason] = useState("");
   const mutation = useMutation({
     mutationFn:async()=>{
@@ -149,10 +150,10 @@ export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
       {detail.puede_registrar && !editing && <Button size="sm" variant="outline" onClick={()=>setEditing(true)}>
         <Truck className="mr-1 size-4"/>{detail.registro ? "Corregir entrega registrada" : "Registrar entrega realizada"}
       </Button>}
-    {(detail.registro || detail.stock==="entregada") && <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span>{detail.registro ? dateLabel(detail.registro.fecha)
-        : "Entregada por facturación · sin fecha real registrada"}</span>
-      {!detail.facturada && detail.mes_facturacion_previsto && <span className="text-muted-foreground">Prevista para {monthLabel(detail.mes_facturacion_previsto)}</span>}
+    {(detail.registro || detail.stock==="entregada" || !detail.facturada && detail.mes_facturacion_previsto) && <div className="flex flex-wrap items-center gap-2 text-xs">
+      {detail.registro && <span>Entregada el {dateLabel(detail.registro.fecha)}</span>}
+      {detail.stock==="entregada" && !detail.registro && <span>Entregada por facturación · sin fecha real registrada</span>}
+      {!detail.facturada && detail.mes_facturacion_previsto && <span className="text-muted-foreground">Facturación prevista · {monthLabel(detail.mes_facturacion_previsto)}</span>}
     </div>}
     {editing && <form className="space-y-2 rounded-lg border bg-card p-3" onSubmit={event=>{event.preventDefault();mutation.mutate();}}>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -306,7 +307,7 @@ export default function MaquinariaEntregas() {
       </>}
       {detail.stock!=="anulada" && <DeliveryApprovals key={detail.id} unitId={detail.id}
         readOnly={detail.stock==="entregada"} editingSettings={settings} onSettingsSaved={()=>setSettings(false)}/>}
-      {!settings && <PhysicalDelivery key={`${detail.id}:${detail.registro?.version}`} detail={detail}/>}
+      {!settings && <PhysicalDelivery key={`${detail.id}:${detail.registro?.version}:${detail.mes_facturacion_previsto}`} detail={detail}/>}
     </>}
   </>;
   return <PageShell>

@@ -337,7 +337,51 @@ try {
   await db.query("UPDATE public.profiles SET activo=false WHERE id=$1",[coordinatorProfile]);
   await as(admin);
   assert.equal((await stage(transit)).personas.documentos.nombre,"Administración");
-  console.log("Verificados los controles por unidad, la facturación parcial y los avisos de Logística.");
+
+  await db.exec(`
+    CREATE TABLE public.user_seccion_acceso(user_id uuid,seccion_id text,PRIMARY KEY(user_id,seccion_id));
+    ALTER TABLE public.maquinaria_operacion_lineas
+      ADD COLUMN valor_acordado_unitario numeric(16,2),ADD COLUMN moneda_acordada text NOT NULL DEFAULT 'USD';
+    UPDATE public.profiles SET activo=true WHERE id='${coordinatorProfile}';
+    UPDATE public.maquinaria_operacion_lineas SET valor_acordado_unitario=100 WHERE id='${id(97)}';
+    UPDATE public.maquinaria_unidades_operacion SET estado='DISPONIBLE' WHERE id='${pendingUnit}';
+  `);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261222190000_machine_delivery_documentation_checklist.sql",import.meta.url),"utf8"));
+  assert.deepEqual(await rows("SELECT * FROM public.user_seccion_acceso"),[{user_id:coordinatorUser,seccion_id:"entregas.aprobaciones"}]);
+  assert.ok((await inbox("todas")).some(row=>row.id===historical && row.entregada_en));
+  assert.equal((await inbox("todas")).some(row=>row.id===billedUnit),false);
+  assert.equal((await inbox("entregadas")).some(row=>row.id===billedUnit),false);
+  assert.ok((await inbox("todas")).some(row=>row.id===pendingUnit));
+  await save(pendingUnit,"devolver",{etapa:"documentos",motivo:"Validar tramos"});
+  await as(coordinatorUser);
+  assert.equal((await stage(pendingUnit)).personas.documentos.nombre,"Blanca Silva");
+  await assert.rejects(save(pendingUnit,"documentos"),/Completá y confirmá/);
+  const cash={modalidad:"contado",importe:"25",momento:"antes_factura",cobro:"recibido",medio:"transferencia",referencia:"REC-01"};
+  const bank={modalidad:"banco",importe:"35",banco_aprobado:true,desembolso:"pendiente"};
+  const credit={modalidad:"credito",importe:"40",riesgos:true,contrato:true,pagare:true};
+  const approve = (partes,mes_facturacion="2099-06")=>save(pendingUnit,"documentos",{documentacion:{revisado:true,partes,mes_facturacion}});
+  await assert.rejects(approve([cash,bank,{...credit,pagare:false}]),/contrato y pagaré/);
+  await assert.rejects(approve([cash,bank,{...credit,importe:"39.99"}]),/deben sumar/);
+  await assert.rejects(approve([cash,bank,credit],"2099-04"),/igual o posterior/);
+  assert.equal((await stage(pendingUnit)).controles.documentos,"pendiente");
+  await as(admin);
+  await assert.rejects(rows("SELECT public.maquinaria_guardar_entrega_fisica($1,current_date,NULL,'Entrega registrada',NULL)",[pendingUnit]),/Completá Documentación/);
+  await as(coordinatorUser);
+  const reviewed = await approve([cash,bank,credit]);
+  assert.equal(reviewed.controles.documentos,"listo");
+  assert.equal(reviewed.documentacion.partes[1].registro_como,"contado");
+  assert.equal(reviewed.documentacion.mes_facturacion,"2099-06-01");
+  const billingMonth = unit => rows("SELECT mes_facturacion_previsto::text AS mes FROM public.maquinaria_bandeja_entrega_unidades('', 'todas', 0, 1, $1, NULL)",[unit]);
+  assert.equal((await billingMonth(pendingUnit))[0].mes,"2099-06-01");
+  await as(service);
+  assert.equal((await stage(pendingUnit)).documentacion,undefined);
+  await as(admin);
+  await rows("SELECT public.maquinaria_guardar_entrega_fisica($1,(now() AT TIME ZONE 'America/Asuncion')::date,NULL,'Entrega registrada',NULL)",[pendingUnit]);
+  const delivered = (await inbox("entregadas")).find(row=>row.id===pendingUnit);
+  assert.equal(delivered.facturada,false);
+  assert.equal((await billingMonth(pendingUnit))[0].mes,"2099-06-01");
+  assert.equal((await rows("SELECT count(*)::int AS total FROM public.maquinaria_entrega_interaccion WHERE unidad_id=$1 AND documentacion IS NOT NULL",[pendingUnit]))[0].total,1);
+  console.log("Verificados los controles por unidad, el checklist de Documentación y la facturación posterior a la entrega.");
 } catch (error) {
   console.error(error.message, error.code ?? '', error.where ?? '', error.position ?? '');
   process.exitCode = 1;

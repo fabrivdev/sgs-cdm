@@ -7,6 +7,8 @@
 - **Máquina lista.** Juliana Beck puede aprobarla cuando la máquina esté disponible y se hayan resuelto sus OS y los pendientes asociados a esa unidad. Documentación puede seguir pendiente.
 - **Autorización.** Diego Barreiro autoriza cuando hay fecha, documentación y preparación confirmadas para esa máquina. SIG comprueba la disponibilidad y que los controles de Servicios sigan vigentes.
 
+Documentación registra los tramos de contado, financiación bancaria y crédito directo. Deben sumar el importe de la máquina en la nota de pedido. El contado deja la referencia de transferencia o cheque, o la fecha de cobro. La financiación bancaria cuenta como contado y registra la aprobación y el estado del desembolso. El crédito directo exige aprobación de Riesgos, contrato y pagaré firmados. La persona responsable confirma la revisión y el historial conserva los datos registrados. Si se factura después de entregar, el mes previsto queda en la ficha y se propone al registrar la entrega física. Las aprobaciones anteriores conservan su estado.
+
 La casilla **Pendientes**, junto a Chasis, muestra los pendientes abiertos de esa máquina por tipo y resalta los vencidos. Cada pendiente nuevo se vincula a una máquina de la NP. Si la NP tiene una sola unidad activa, SIG la propone. En la ficha de la NP, cada pendiente identifica la máquina y muestra la próxima acción, el responsable, el vencimiento y el semáforo.
 
 La migración vincula automáticamente los pendientes anteriores cuando la NP tenía una única máquina y esa unidad sigue activa. Si hay más de una máquina, el pendiente queda visible como **Sin máquina asignada** en la NP. En ese caso, Operaciones elige la máquina al editar el pendiente. La bandeja y el bloqueo de Servicios aplican el pendiente a la unidad una vez asociada.
@@ -24,6 +26,8 @@ La columna **Pendientes** muestra un ícono de cadena si un pendiente abierto de
 La autorización genera un aviso en la campana de Ángela Knorst para que marque **Enviado**. Puede registrar el despacho desde ese aviso. SIG verifica que la autorización siga vigente y guarda el envío por unidad. La autorización solo se confirma si se reconoce una cuenta activa única de Ángela. Para unidades ya autorizadas y sin evidencia de entrega o facturación, la migración crea el aviso si encuentra esa cuenta.
 
 El despacho, el registro de fecha física y la facturación son operaciones distintas. La fecha real se registra por unidad. Las facturas se adjuntan en **Parque → Operaciones**. Entregas muestra su estado y conserva el criterio de evidencia por chasis, factura vinculada a la unidad o referencia histórica inequívoca. Las unidades con evidencia confirmada de factura quedan fuera de **Por entregar**.
+
+La bandeja incluye las unidades pendientes y las que tienen entrega física registrada en SIG. Se pueden abrir fichas históricas facturadas por enlace directo para regularizar una entrega anterior. Una entrega registrada ya no muestra el aviso de despacho pendiente.
 
 Si una NP histórica figura como **Facturada** o **Cerrada**, cada máquina que sigue pendiente conserva sus propios controles. La disponibilidad de esa unidad habilita el control de Servicios. La bandeja y el guardado comprueban la evidencia de facturación y el registro físico por unidad. Ver `20261222170000_fix_machine_delivery_partial_billing.sql`.
 
