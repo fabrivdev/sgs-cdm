@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AtSign, CalendarDays, Check, ChevronDown, ClipboardCheck, FileCheck2, History, MessageSquarePlus, Truck, Wrench, X } from "lucide-react";
+import { AtSign, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, FileCheck2, History, MessageSquarePlus, Truck, Wrench, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -81,15 +81,20 @@ export function getDeliveryProgress(checks: DeliveryChecks, sentAt: string | nul
   return { done, total: progressSteps.length };
 }
 
-export function DeliveryProgress({ checks, sentAt, delivered }: { checks: DeliveryChecks | null; sentAt: string | null; delivered: boolean }) {
+export function DeliveryProgress({ checks, sentAt, delivered, strip }: {
+  checks: DeliveryChecks | null; sentAt: string | null; delivered: boolean; strip?: boolean;
+}) {
   if (!checks) return <span className="text-muted-foreground">—</span>;
   const { done, total } = getDeliveryProgress(checks, sentAt);
-  return <div className="flex min-w-0 items-center gap-1.5 max-sm:w-full max-sm:flex-col-reverse max-sm:gap-0.5" aria-label={`${done} de ${total} controles listos`}>
+  return <div className={cn("flex min-w-0 items-center gap-1.5", strip && "w-full flex-row-reverse justify-end gap-2")}
+    aria-label={`${done} de ${total} controles listos`}>
     <div className="grid flex-1 grid-cols-5 gap-0.5 max-sm:w-full sm:gap-1">
       {progressSteps.map(({id, label, icon: Icon}) => {
         const status = id === "logistica" ? logisticsStatus(checks.gerencia, sentAt, delivered) : checks[id];
         return <span key={id} title={label + " · " + (status === "sin_registro" ? "Sin registro de envío" : checkNames[status])}
-          className={cn("grid h-1.5 place-items-center rounded-sm border sm:h-6",checkTone[status === "sin_registro" ? "pendiente" : status])}>
+          className={cn("grid h-1.5 place-items-center rounded-sm border sm:h-6",
+            checkTone[status === "sin_registro" || strip && status === "bloqueado" ? "pendiente" : status],
+            strip && "h-2 rounded-full sm:h-2")}>
           {status === "listo" ? <Check className="hidden size-3.5 sm:block" /> : <Icon className="hidden size-3 sm:block" />}
         </span>;
       })}
@@ -216,12 +221,15 @@ function RegularizePreviousDelivery({ checks, deliveredOn, busy, save }: {
   </Collapsible>;
 }
 
-function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
+function CurrentDelivery({ order, busy, save, editingSettings, readOnly, onMobileEditingChange }: {
   order: DeliveryDetail; busy: boolean; save: (action: Action,data: ActionData) => void; editingSettings: boolean; readOnly: boolean;
+  onMobileEditingChange?: (editing: boolean) => void;
 }) {
   const phone = useIsMobile(640);
   const [selectedStep, setChosen] = useState<Step>();
-  const [expanded, setExpanded] = useState(true);
+  const [editingStep, setEditingStep] = useState(false);
+  const overviewRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
   const chosen = selectedStep ?? (!phone ? deliverySteps.find(step => order.acciones[step.id])?.id : undefined);
   const active = deliverySteps.find(step => step.id === chosen);
   const dispatch = useConfirmDeliveryDispatch();
@@ -232,12 +240,25 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
   const [commentStep, setCommentStep] = useState<Step | "logistica">("comercial");
   const [commentMentions, setCommentMentions] = useState<string[]>([]);
   const substitute = Boolean(active && order.personas.admin && !order.personas[active.id].mio);
-  const note = <Textarea rows={2} maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} required={substitute}
+  const note = <Textarea rows={phone ? 1 : 2} className="max-sm:min-h-11" maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} required={substitute}
     aria-label="Observación del control" placeholder={substitute ? "Motivo de la intervención administrativa" : "Observación (opcional)"} />;
   const mentionPicker = <MentionPicker unitId={order.id} selected={mentions} onChange={setMentions} />;
   const documentationNote = <>{note}{mentionPicker}</>;
   const { done, total } = getDeliveryProgress(order.controles, order.enviado_en);
   const dispatchStatus = logisticsStatus(order.controles.gerencia, order.enviado_en, readOnly);
+  const phoneEditorOpen = Boolean(phone && editingStep && !readOnly && !editingSettings && active && order.acciones[active.id]);
+  useEffect(() => {
+    onMobileEditingChange?.(phoneEditorOpen);
+    return () => onMobileEditingChange?.(false);
+  }, [onMobileEditingChange, phoneEditorOpen]);
+  const showMobileView = (edit: boolean) => {
+    setEditingStep(edit);
+    requestAnimationFrame(() => {
+      const target = (edit ? editorRef : overviewRef).current;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView?.({ block: "start" });
+    });
+  };
   const controlForm = !readOnly && active && order.acciones[active.id] && (active.id === "documentos"
     ? <DeliveryDocumentation sale={order.venta_documentacion} deliveryDate={order.fecha}
         disabled={busy || substitute && !reason.trim()}
@@ -256,7 +277,7 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
       {active.id === "comercial" && <Input aria-label="Fecha de entrega" type="date"
         className="max-sm:min-h-11 sm:max-w-56" value={date} onChange={e => setDate(e.target.value)} required />}
       {note}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:border-t max-sm:bg-background max-sm:py-2">
         {mentionPicker}
         <Button size="sm" className="max-sm:min-h-11" disabled={busy || active.id === "comercial" && !date || substitute && !reason.trim()}>
           {active.action}
@@ -264,7 +285,8 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
       </div>
     </form>);
   if (editingSettings && order.personas.admin) return <AdminControl order={order} busy={busy} save={save} />;
-  return <div className="space-y-4">
+  return <div>
+    <div ref={overviewRef} tabIndex={-1} className="space-y-4 outline-none" hidden={Boolean(phoneEditorOpen)}>
     <section className="overflow-hidden rounded-lg border bg-card" aria-label="Controles de entrega">
       <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">
         <h3 className="text-sm font-semibold">Controles de entrega</h3>
@@ -291,19 +313,17 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
         if (!actionable) return <div key={id} className={style}>{contents}</div>;
         return <div key={id}>
           <button type="button" aria-pressed={phone ? undefined : chosen === id}
-            aria-expanded={phone ? chosen === id && expanded : undefined} className={cn(style,
+            className={cn(style,
             "hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-            chosen === id && "border-l-primary bg-primary/10")}
+            !phone && chosen === id && "border-l-primary bg-primary/10")}
             onClick={() => {
-              if (chosen === id) {
-                if (phone) setExpanded(current => !current);
-                return;
+              if (chosen !== id) {
+                setChosen(id); setReason(""); setMentions([]);
               }
-              setChosen(id); setExpanded(true); setReason(""); setMentions([]);
+              if (phone) showMobileView(true);
             }}>
-              {contents}<ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 text-muted-foreground sm:hidden", chosen === id && expanded && "rotate-180")}/>
+              {contents}<ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground sm:hidden"/>
           </button>
-          {phone && chosen === id && <div hidden={!expanded} className="border-t bg-muted/30 p-2">{controlForm}</div>}
         </div>;
       })}
       <div className="flex min-h-12 items-center gap-2.5 border-l-2 border-l-transparent px-3 py-2">
@@ -373,11 +393,20 @@ function CurrentDelivery({ order, busy, save, editingSettings, readOnly }: {
         {!!h.menciones.length && <p className="break-words text-primary">{h.menciones.map(name => `@${name}`).join(" · ")}</p>}
       </li>)}</ul>}
     </Collapsible>
+    </div>
+    {phone && active && <div ref={editorRef} tabIndex={-1} hidden={!phoneEditorOpen} className="space-y-2 outline-none">
+      <div className="sticky top-0 z-10 border-b bg-background">
+        <Button type="button" variant="ghost" className="min-h-11 px-2" onClick={()=>showMobileView(false)}>
+          <ChevronLeft aria-hidden="true" />Volver a controles
+        </Button>
+      </div>
+      {controlForm}
+    </div>}
   </div>;
 }
 
-export function DeliveryApprovals({ unitId, editingSettings = false, readOnly = false, onSettingsSaved }: {
-  unitId: string; editingSettings?: boolean; readOnly?: boolean; onSettingsSaved?: () => void;
+export function DeliveryApprovals({ unitId, editingSettings = false, readOnly = false, onSettingsSaved, onMobileEditingChange }: {
+  unitId: string; editingSettings?: boolean; readOnly?: boolean; onSettingsSaved?: () => void; onMobileEditingChange?: (editing: boolean) => void;
 }) {
   const { user } = useAuth();
   const client = useQueryClient();
@@ -417,5 +446,6 @@ export function DeliveryApprovals({ unitId, editingSettings = false, readOnly = 
   </div>;
   if (!order.data.controles || !order.data.acciones) return <p role="status" className="text-sm text-muted-foreground">Pendiente de actualizar los controles de entrega en SIG.</p>;
   return <CurrentDelivery key={`${order.data.version}:${order.data.etapa}:${order.data.historial[0]?.id}`} order={order.data} busy={mutation.isPending}
-    editingSettings={editingSettings} readOnly={readOnly} save={(action,data) => mutation.mutate({action,data,version:order.data.version})} />;
+    editingSettings={editingSettings} readOnly={readOnly} onMobileEditingChange={onMobileEditingChange}
+    save={(action,data) => mutation.mutate({action,data,version:order.data.version})} />;
 }

@@ -199,9 +199,12 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
         </Collapsible>;
       })}
       </div>}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 max-sm:gap-1.5">
         {modalities.filter(({ id }) => !parts[id]).map(({ id, label }) => <Button key={id} type="button" size="sm"
-          variant="outline" aria-label={`Agregar ${label}`} onClick={() => addPart(id)}><Plus aria-hidden="true" />{label}</Button>)}
+          variant="outline" className="max-sm:min-h-11 max-sm:flex-1 max-sm:px-1.5"
+          aria-label={`Agregar ${label}`} onClick={() => addPart(id)}><Plus aria-hidden="true" className="max-sm:hidden" />
+          {id === "banco" ? <><span className="sm:hidden">Banco</span><span className="hidden sm:inline">{label}</span></> : label}
+        </Button>)}
       </div>
     </section>
     <div className="space-y-2 border-t pt-2">
@@ -211,11 +214,11 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
       </label>}
     </div>
     {children}
-    <div className="space-y-2 border-t pt-2">
+    <div className="space-y-2 border-t pt-2 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-2 max-sm:bg-background max-sm:px-2 max-sm:pb-2">
       <Confirm checked={reviewed} onChange={setReviewed}>Revisé todos los tramos antes de la entrega</Confirm>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {matches && completeParts < paidParts.length && <p className="mr-auto text-xs text-muted-foreground">Completá las modalidades pendientes.</p>}
-        <Button size="sm" className="max-sm:min-h-11" disabled={!canSave}>Dar OK financiero</Button>
+        <Button size="sm" className="max-sm:min-h-11 max-sm:w-full" disabled={!canSave}>Dar OK financiero</Button>
       </div>
     </div>
   </form>;

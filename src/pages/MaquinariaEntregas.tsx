@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { FiltersBar, FilterSelect } from "@/components/filters/FiltersBar";
 import { PageHeader, PageShell } from "@/components/layout/AppPrimitives";
 import { CompactListTable, type CompactListColumn } from "@/components/lists/CompactListTable";
-import { MobileRecord } from "@/components/lists/MobileRecord";
 import { DeliveryApprovals, DeliveryProgress, getDeliveryProgress, type DeliveryChecks, type DeliveryOrder } from "@/components/parque/DeliveryApprovals";
 import { PendingIndicators, type DeliveryPendingOrigin, type DeliveryPendingSummary } from "@/components/parque/PendingIndicators";
 import { Badge } from "@/components/ui/badge";
@@ -16,8 +15,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ResponsiveDrawer, ResponsiveDrawerBody, ResponsiveDrawerHeader } from "@/components/ui/responsive-drawer";
 import { useAuth } from "@/hooks/useAuth";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { supabase } from "@/integrations/supabase/client";
 import { deliveryTaskDate } from "@/lib/machineDeliveryTasks";
+import { cn } from "@/lib/utils";
 
 const views = [
   { value: "vigentes", label: "Por entregar" }, { value: "pendientes", label: "En aprobación" },
@@ -90,10 +91,12 @@ function statusLabel(row: DeliveryUnit) {
   return stockBadge[row.stock][0];
 }
 
-function Availability({ row }: { row: DeliveryUnit }) {
+function Availability({ row, highlightMissing }: { row: DeliveryUnit; highlightMissing?: boolean }) {
   const label = statusLabel(row);
   const tone = label === "Enviada" || label === "Autorizada" ? stockBadge.entregada[1] : stockBadge[row.stock][1];
-  return <Badge className={`whitespace-nowrap text-[10px] ${tone}`} variant="outline">{label}</Badge>;
+  return <Badge className={cn("whitespace-nowrap text-[10px]", tone,
+    highlightMissing && row.stock === "sin_stock" && "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300")}
+    variant="outline">{label}</Badge>;
 }
 function Billing({ row }: { row: DeliveryUnit }) {
   return <Badge className={row.facturada ? "text-[10px] text-emerald-800" : "text-[10px] text-muted-foreground"} variant="outline">
@@ -120,17 +123,32 @@ const columns: CompactListColumn<DeliveryUnit>[] = [
     render:r=><div className="mx-auto max-w-[148px]"><DeliveryProgress checks={r.controles} sentAt={r.enviado_en} delivered={r.stock==="entregada"}/></div> },
   { key:"fecha",label:"Entrega prevista",kind:"text",width:"w-[140px]",hiddenBelow:"xl",align:"center",headerClassName:rightCell,value:r=>dateLabel(r.fecha),className:rightCell+" tabular-nums" },
 ];
-const mobileColumns: CompactListColumn<DeliveryUnit>[] = [
-  {...columns[2],width:"w-auto",className:"pl-2.5",headerClassName:"pl-2.5",render:r=>
-    <MobileRecord primary={r.modelo}
-      secondary={<><span className="font-medium tabular-nums">{r.np}</span>{r.cliente && <> · {r.cliente}</>}</>} />},
-  {...columns[5],width:"w-[83px]",label:"Seguimiento",className:"px-0",headerClassName:"px-0",
-    render:r=><div className="mx-auto flex max-w-[76px] flex-col items-center gap-1.5">
-      <Availability row={r}/>
-      <DeliveryProgress checks={r.controles} sentAt={r.enviado_en} delivered={r.stock==="entregada"}/>
-    </div>},
-  {...columns[4],label:"Pend.",width:"w-[46px]",className:"px-0 [&_button]:size-11 [&_button]:px-0",headerClassName:"px-0"},
-];
+function DeliveryCard({ row, selected, open }: { row: DeliveryUnit; selected: boolean; open: (trigger: HTMLElement) => void }) {
+  const pending = Boolean(row.pendingSummary?.length || row.pendingOrigins?.length || row.pendingStatus === "unavailable");
+  return <li className={cn(
+    "relative grid h-[88px] grid-cols-[minmax(0,1fr)_auto_1rem] grid-rows-[2.25rem_1fr] items-start gap-x-2 gap-y-1 rounded-xl border bg-card px-3 py-2 shadow-sm",
+    row.stock === "sin_stock" && "border-red-200 bg-red-50/35 dark:border-red-900/60 dark:bg-red-950/15",
+    selected && "border-primary ring-1 ring-primary/30",
+  )}>
+    <button type="button" id={`delivery-open-${row.id}`} aria-label={`Abrir ${row.np} ${row.modelo} unidad ${row.numero}`}
+      className="absolute inset-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      onClick={event=>open(event.currentTarget)} />
+    <div className="pointer-events-none col-start-1 row-start-1 min-w-0">
+      <p className="truncate text-sm font-semibold leading-5" title={row.modelo}>{row.modelo}</p>
+      <p className="truncate text-xs leading-4 text-muted-foreground"><span className="font-medium tabular-nums">{row.np}</span>{row.cliente && <> · {row.cliente}</>}</p>
+    </div>
+    <div className="pointer-events-none col-start-2 row-start-1 justify-self-end">
+      <Availability row={row} highlightMissing/>
+    </div>
+    {row.controles && <div className="pointer-events-none col-start-1 row-start-2 w-full max-w-40 self-center">
+      <DeliveryProgress checks={row.controles} sentAt={row.enviado_en} delivered={row.stock==="entregada"} strip/>
+    </div>}
+    {pending && <div className="relative col-start-2 row-start-2 self-center justify-self-end [&_button]:min-h-9 [&_button]:min-w-11">
+      <PendingIndicators summary={row.pendingSummary} status={row.pendingStatus} origins={row.pendingOrigins}/>
+    </div>}
+    <ChevronRight aria-hidden="true" className="pointer-events-none col-start-3 row-span-2 row-start-1 size-4 self-center text-muted-foreground"/>
+  </li>;
+}
 
 export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
   const { user } = useAuth();
@@ -179,6 +197,7 @@ export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
 }
 
 export default function MaquinariaEntregas() {
+  const phone = useIsMobile(640);
   const [params,setParams] = useSearchParams();
   const [search,setSearch] = useState("");
   const [view,setView] = useState("vigentes");
@@ -194,6 +213,7 @@ export default function MaquinariaEntregas() {
   const unit = params.get("unidad");
   const { user,isAdmin,hasSectionAccess,hasModuloAccess } = useAuth();
   const [settings,setSettings] = useState(false);
+  const [editingMobileControl, setEditingMobileControl] = useState(false);
   const selected = useQuery({
     queryKey:["machine-delivery-physical-unit",user?.id,unit],enabled:Boolean(unit),refetchInterval:30_000,
     queryFn:async()=>{
@@ -319,10 +339,17 @@ export default function MaquinariaEntregas() {
       {settings ? <Button variant="outline" size="sm" className="max-sm:min-h-11" onClick={()=>setSettings(false)}><ChevronLeft className="mr-1 size-4"/>Volver a la entrega</Button> :
         <div className="hidden sm:block">{detailStatus}</div>}
       {detail.stock!=="anulada" && <DeliveryApprovals key={detail.id} unitId={detail.id}
-        readOnly={detail.stock==="entregada"} editingSettings={settings} onSettingsSaved={()=>setSettings(false)}/>}
-      {!settings && <PhysicalDelivery key={`${detail.id}:${detail.registro?.version}:${detail.mes_facturacion_previsto}`} detail={detail}/>}
+        readOnly={detail.stock==="entregada"} editingSettings={settings} onSettingsSaved={()=>setSettings(false)}
+        onMobileEditingChange={setEditingMobileControl}/>}
+      {!settings && <div hidden={editingMobileControl}>
+        <PhysicalDelivery key={`${detail.id}:${detail.registro?.version}:${detail.mes_facturacion_previsto}`} detail={detail}/>
+      </div>}
     </>}
   </>;
+  const listStatus = list.isPending ? <span role="status">Cargando entregas…</span> :
+    list.isError ? <div role="alert" className="space-y-2"><p>{list.error.message}</p>
+      <Button variant="outline" size="sm" onClick={()=>void list.refetch()}>Reintentar</Button></div> :
+      !list.data?.length ? "No hay máquinas para este filtro." : undefined;
   return <PageShell className="max-sm:px-3">
     <div className="min-w-0 space-y-3">
     <PageHeader title="Aprobaciones de entrega" actions={orderParam && <Button size="sm" variant="outline" asChild><Link to="/entregas">Todas las NP</Link></Button>} />
@@ -339,18 +366,18 @@ export default function MaquinariaEntregas() {
       <FilterSelect label="Entrega prevista" placeholder="Cualquier fecha" width="w-[174px]" value={filters.date} options={dateOptions}
         onChange={value=>updateFilter("date",value)}/>
     </FiltersBar>
-    <div className="overflow-hidden rounded-lg border bg-card">
-    <CompactListTable className="[&_td]:py-1 [&_th]:bg-muted/55 max-sm:[&_td]:py-2" rows={rows} id={row=>row.id} label="Entregas de máquinas"
-      columns={columns} mobileColumns={mobileColumns} onSelect={open}
+    {phone ? (listStatus ? <div className="rounded-lg border bg-card p-5 text-center text-sm text-muted-foreground">{listStatus}</div> :
+      <ul aria-label="Entregas de máquinas" className="space-y-2">
+        {rows.map(row=><DeliveryCard key={row.id} row={row} selected={row.id===unit} open={source=>open(row,source)}/>)}
+      </ul>) : <div className="overflow-hidden rounded-lg border bg-card">
+    <CompactListTable className="[&_td]:py-1 [&_th]:bg-muted/55" rows={rows} id={row=>row.id} label="Entregas de máquinas"
+      columns={columns} onSelect={open}
       rowClassName={row=>row.id===unit ? "bg-primary/10 hover:bg-primary/15 [&>td:first-child]:border-l-2 [&>td:first-child]:border-l-primary" : ""}
-      status={list.isPending ? <span role="status">Cargando entregas…</span> :
-        list.isError ? <div role="alert" className="space-y-2"><p>{list.error.message}</p>
-          <Button variant="outline" size="sm" onClick={()=>void list.refetch()}>Reintentar</Button></div> :
-          !list.data?.length ? "No hay máquinas para este filtro." : undefined}
+      status={listStatus}
       actions={{width:"w-11 sm:w-12",render:row=><Button className="size-11 sm:size-9" id={`delivery-open-${row.id}`} variant="ghost" size="icon"
         aria-label={`Abrir ${row.np} ${row.modelo} unidad ${row.numero}`} onClick={event=>{event.stopPropagation();open(row,event.currentTarget);}}>
         <ChevronRight className="size-4 sm:hidden" aria-hidden="true"/><Eye className="hidden size-4 sm:block" aria-hidden="true"/></Button>}}/>
-    </div>
+    </div>}
     {(page>0 || (list.data?.length ?? 0)>pageSize) && <div className="flex items-center justify-end gap-2">
       <Button variant="outline" size="icon" aria-label="Página anterior" disabled={!page} onClick={()=>setPage(p=>p-1)}><ChevronLeft className="size-4"/></Button>
       <span className="text-xs text-muted-foreground">Página {page+1}</span>

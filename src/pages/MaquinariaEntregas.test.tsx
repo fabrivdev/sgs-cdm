@@ -71,18 +71,18 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter><MaquinariaEntregas /></MemoryRouter></QueryClientProvider>);
-  const table = await screen.findByRole("table");
-  await within(table).findByText("LEXION 7600");
-  expect(within(table).getAllByRole("row")).toHaveLength(3);
-  expect(within(table).queryByText("Juliana Beck")).toBeNull();
-  expect(within(table).getByLabelText("1 de 5 controles listos")).toBeTruthy();
-  expect(within(table).getByText("LEXION 7600")).toBeTruthy();
-  expect(within(table).getByText("CONVIO 1230")).toBeTruthy();
-  if (width < 640) {
-    expect(within(table).getByRole("columnheader", { name: "Seguimiento" })).toBeTruthy();
-    expect(within(table).getAllByText("Cliente A", { exact: false })).toHaveLength(2);
+  const phone = width < 640;
+  const list = await screen.findByRole(phone ? "list" : "table", { name: "Entregas de máquinas" });
+  await within(list).findByText("LEXION 7600");
+  expect(within(list).getAllByRole(phone ? "listitem" : "row")).toHaveLength(phone ? 2 : 3);
+  expect(within(list).queryByText("Juliana Beck")).toBeNull();
+  expect(within(list).getByLabelText("1 de 5 controles listos")).toBeTruthy();
+  expect(within(list).getByText("CONVIO 1230")).toBeTruthy();
+  if (phone) {
+    expect(within(list).getAllByText("Cliente A", { exact: false })).toHaveLength(2);
+    expect(within(list).queryByText("Sin pendientes abiertos")).toBeNull();
   }
-  const pendingButtons = await within(table).findAllByRole("button",{name:"2 pendientes de la máquina · Vínculo a NP0351"});
+  const pendingButtons = await within(list).findAllByRole("button",{name:"2 pendientes de la máquina · Vínculo a NP0351"});
   expect(pendingButtons).toHaveLength(1);
   fireEvent.click(pendingButtons[0]);
   expect(await screen.findByText("Pendientes abiertos de la máquina")).toBeTruthy();
@@ -96,16 +96,17 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   expect(await within(originPanel).findByText("5 de 5 listos")).toBeTruthy();
   expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_marcar_entrega_enviada", { p_unidad: "origin" });
   fireEvent.click(within(originPanel).getByRole("button",{name:"Cerrar"}));
-  fireEvent.click(within(table).getByRole("button", { name: /abrir NP001 LEXION/i }));
+  fireEvent.click(within(list).getByRole("button", { name: /abrir NP001 LEXION/i }));
 
   const panel = await screen.findByRole("dialog");
   expect(await within(panel).findByText("JULIANA BECK")).toBeTruthy();
-  if (width < 640) fireEvent.click(within(panel).getByRole("button", { name: /^Entrega Administración/i }));
+  if (phone) fireEvent.click(within(panel).getByRole("button", { name: /^Entrega Administración/i }));
   expect(within(panel).getByRole("button", { name: /guardar fecha/i })).toBeTruthy();
   expect(within(panel).queryByText("Adjuntar factura")).toBeNull();
+  if (phone) fireEvent.click(within(panel).getByRole("button", { name: "Volver a controles" }));
   const financeControl = within(panel).getByRole("button", { name: /financiero blanca silva/i });
   fireEvent.click(financeControl);
-  if (width < 640) expect(financeControl.getAttribute("aria-expanded")).toBe("true");
+  if (phone) expect(within(panel).queryByRole("button", { name: /financiero blanca silva/i })).toBeNull();
   expect(within(panel).getByRole("button", { name: /dar ok financiero/i })).toBeTruthy();
   expect((within(panel).getByRole("button", { name: /dar ok financiero/i }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(within(panel).getByRole("button", { name: "Agregar Crédito directo" }));
@@ -128,12 +129,12 @@ it.each([390, 1440])("abre la máquina de la fila en el panel de SIG a %i px", a
   fireEvent.click(within(panel).getByRole("checkbox", { name: "Revisé todos los tramos antes de la entrega" }));
   fireEvent.change(within(panel).getByRole("textbox", { name: "Observación del control" }), { target: { value: "Intervención administrativa" } });
   expect((within(panel).getByRole("button", { name: /dar ok financiero/i }) as HTMLButtonElement).disabled).toBe(false);
-  if (width < 640) {
-    fireEvent.click(financeControl);
-    expect(financeControl.getAttribute("aria-expanded")).toBe("false");
+  if (phone) {
+    fireEvent.click(within(panel).getByRole("button", { name: "Volver a controles" }));
     expect(within(panel).queryByRole("button", { name: /dar ok financiero/i })).toBeNull();
     fireEvent.click(financeControl);
     expect((within(panel).getByLabelText("Importe de Crédito directo") as HTMLInputElement).value).toBe("100");
+    fireEvent.click(within(panel).getByRole("button", { name: "Volver a controles" }));
   }
   expect(within(panel).getByText("BLANCA SILVA")).toBeTruthy();
   const observation = within(panel).getByRole("button", { name: "Agregar observación" });

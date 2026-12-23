@@ -2,7 +2,7 @@
 
 **Entregas → Aprobaciones** muestra una fila por máquina y un indicador de cinco controles. Cada control tiene su propio estado. El panel de detalle es lateral en escritorio y se abre desde abajo en el teléfono. Los responsables aparecen en mayúsculas dentro del detalle. El menú de tres puntos contiene Ajustes, Máquinas de la NP y el enlace a la Nota de pedido para quienes tienen permiso de Parque → Operaciones. La barra combina vista, disponibilidad, marca, control pendiente y fecha prevista. Los filtros se aplican antes de paginar. Los vencimientos y los próximos siete días usan la fecha local de Paraguay.
 
-En el teléfono, cada fila agrupa el modelo, la NP y el cliente. Seguimiento muestra el estado y el progreso. Al abrir una entrega, el encabezado mantiene visibles los estados y la fecha prevista, y cada control editable abre su formulario en la misma fila.
+En el teléfono, las tarjetas tienen la misma altura. Cada una reúne el modelo en una línea, la NP, el cliente, el estado y los cinco segmentos de avance. El indicador de pendientes aparece cuando hay una tarea, un vínculo o un error de consulta. El detalle mantiene el modelo completo, los estados y la fecha prevista en el encabezado. Cada control editable abre una vista de trabajo con regreso a los controles y el botón de confirmación visible al desplazarse.
 
 - **Entrega.** Un administrador de SIG con acceso a Entregas registra la fecha prevista.
 - **Financiero.** Blanca Silva es la responsable habitual, identificada por su correo de inicio de sesión y el permiso **Entregas → Aprobaciones**. Puede aprobar mientras la máquina está en tránsito. Los administradores pueden actuar con motivo y reasignar el control. Si la cuenta habitual no está habilitada, Administración puede aprobar.
