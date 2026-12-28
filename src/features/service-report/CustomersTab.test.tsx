@@ -41,6 +41,8 @@ it("renders cross-sell in both directions and filters the customer follow-up lis
   render(<QueryClientProvider client={client}><Report /></QueryClientProvider>);
   expect(screen.queryByRole("region", { name: "Indicadores" })).toBeNull();
   const table = screen.getByRole("table");
+  expect(within(table).getByRole("button", { name: /Días con compra/ })).toBeVisible();
+  expect(within(table).getByRole("button", { name: /Días con servicio/ })).toBeVisible();
   expect(table.querySelector("tfoot")).toBeNull();
   expect(table.parentElement?.style.maxHeight).toBe("");
   const customerA = within(table).getByText("Cliente A").closest("tr")!;

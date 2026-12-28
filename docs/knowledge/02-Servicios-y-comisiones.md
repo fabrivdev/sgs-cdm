@@ -4,6 +4,8 @@ Planificador carga servicios, jornadas, fichas y trabajos por páginas con orden
 
 ## Informe
 
+En Clientes, «Días con compra» y «Días con servicio» cuentan las fechas con actividad de cada rubro dentro del período. «Últ. compra» y «Últ. servicio» muestran la fecha más reciente de cada rubro en ese período.
+
 `/servicios/informe` reúne Servicios, Órdenes, Atención, Oportunidades, Clientes y Resultado. Usa el acceso gerencial de Órdenes de servicio. La pestaña financiera requiere el permiso de Ventas de Servicios. Cobertura consulta el parque activo según los permisos de Parque y Repuestos.
 
 Resultado presenta el Libro Mayor en USD por mes y acumulado para el centro de costo Servicios (101002). Usa el último corte completo del Mayor y los movimientos de saldo real elegibles en el período. Agrupa ingresos, costos directos y gastos operativos por cuenta, con los cargos internos separados por el contrato SQL. El margen del acumulado divide el resultado total por los ingresos netos del mismo período. La sección requiere Administración o Gerencia y los permisos de Órdenes y Ventas de Servicios. Se incluye en el PDF individual y conjunto. Fuentes `OperatingResultTab.tsx`, `operatingResult.ts` y `servicios_resultado_operativo_v1`.
