@@ -4,7 +4,7 @@ Planificador carga servicios, jornadas, fichas y trabajos por páginas con orden
 
 ## Informe
 
-En Clientes, «Días con compra» y «Días con servicio» cuentan las fechas con actividad de cada rubro dentro del período. «Últ. compra» y «Últ. servicio» muestran la fecha más reciente de cada rubro en ese período.
+En Clientes, «Días c/rep.» y «Días c/serv.» cuentan las fechas con compras de repuestos y con servicios registrados dentro del período. «Últ. compra» y «Últ. servicio» muestran la fecha más reciente de cada rubro en ese período.
 
 `/servicios/informe` reúne Servicios, Órdenes, Atención, Oportunidades, Clientes y Resultado. Usa el acceso gerencial de Órdenes de servicio. La pestaña financiera requiere el permiso de Ventas de Servicios. Cobertura consulta el parque activo según los permisos de Parque y Repuestos.
 
