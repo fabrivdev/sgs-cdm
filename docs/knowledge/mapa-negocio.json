@@ -2931,6 +2931,7 @@
       "sources": [
         "src/pages/MaquinariaOperaciones.tsx",
         "supabase/migrations/20261223130000_machine_operations_dispatch_confirmation.sql",
+        "supabase/migrations/20261223190000_register_stock_models_in_machine_catalog.sql",
         "supabase/migrations/20261223150000_keep_invoiced_machines_in_delivery_flow.sql",
         "src/components/parque/DeliveryTasks.tsx",
         "src/components/NotificationsPanel.tsx",

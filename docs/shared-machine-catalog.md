@@ -3,6 +3,7 @@
 ## Alcance
 
 - Parque, Pedidos e Importaciones consultan `parque_modelos_catalogo`.
+- Stock incorpora modelos con marca, modelo y tipo identificados y saldo positivo mediante `20261223190000_register_stock_models_in_machine_catalog.sql`. La migración revisa el stock existente y las cargas siguientes. Las identidades del catálogo y sus alias prevalecen, incluidos los modelos y marcas retirados.
 - CLAAS y HORSCH se reconcilian con los modelos ya registrados en `parque_maquinas`.
 - Pedidos conserva las demás marcas y permite agregar nuevas marcas/modelos al catálogo común. Registrar una opción del catálogo no crea una máquina física en Parque.
 - Con tipo OTRO (sin clasificación definida), elegir una marca muestra todos sus modelos activos. Al elegir un tipo concreto, el listado se filtra por marca y tipo. Modelo muestra solamente el nombre, sin repetir el tipo. Elegir modelo completa el tipo en la misma actualización.

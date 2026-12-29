@@ -914,6 +914,7 @@ export function ImportarTotvsTab({ onChanged }: { onChanged: () => void }) {
           p_filas: machineStockRows,
         });
         if (error) throw error;
+        void queryClient.invalidateQueries({ queryKey: ["machine-catalog-review"] });
       }
 
       // Se repite después del maestro porque el lote puede incorporar SKU

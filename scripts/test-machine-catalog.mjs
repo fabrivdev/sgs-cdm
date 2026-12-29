@@ -132,6 +132,46 @@ try {
   await db.query("UPDATE public.maquinaria_operacion_lineas SET modelo=modelo WHERE id=$1",[npLeeb.id]);
   assert.equal((await first("SELECT modelo_catalogo_id FROM public.maquinaria_operacion_lineas WHERE id=$1",[npLeeb.id])).modelo_catalogo_id,leeb.id);
   assert.equal((await first("SELECT activo FROM public.parque_modelos_catalogo WHERE id=$1",[leeb.id])).activo,false);
+
+  await db.exec(`
+    CREATE TABLE public.parque_stock_maquinas(
+      marca text,tipo text,modelo text,chasis text,producto_codigo text,saldo_actual numeric
+    );
+    INSERT INTO public.maquinaria_marcas_catalogo(nombre,activa) VALUES('MARCA RETIRADA',false);
+    INSERT INTO public.parque_stock_maquinas VALUES
+      ('New Holland','M - Cosechadora','CR 7.90','CH01','SKU-01',1),
+      ('new holland','COSECHADORAS','CR 7.90','CH02','SKU-01',1),
+      ('New Holland','COSECHADORAS','CR 8.90','CH03','SKU-02',0),
+      ('New Holland','COSECHADORAS','SIN MODELO','CH04','SKU-03',1),
+      ('New Holland','COSECHADORAS','CH05','CH05','SKU-04',1),
+      ('New Holland','COSECHADORAS','SKU-05','CH06','SKU-05',1),
+      ('HORSCH','PULVERIZADORA','LEEB 6.280 VL','CH07','SKU-06',1),
+      ('HORSCH','PULVERIZADORA','LEEB 5.280 - 36 M','CH08','SKU-07',1),
+      ('MARCA RETIRADA','CABEZAL','CABEZAL 1000','CH09','SKU-08',1);
+  `);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261223190000_register_stock_models_in_machine_catalog.sql",import.meta.url),"utf8"));
+  const availableNewHolland = () => db.query(`
+    SELECT nombre,subgrupo FROM public.parque_modelos_catalogo
+    WHERE marca_nombre='NEW HOLLAND' AND activo ORDER BY nombre
+  `);
+  assert.deepEqual((await availableNewHolland()).rows,[{nombre:"CR 7.90",subgrupo:"COSECHADORAS"}]);
+  assert.equal((await first("SELECT activa FROM public.maquinaria_marcas_catalogo WHERE nombre='NEW HOLLAND'")).activa,true);
+  assert.equal((await first("SELECT activo FROM public.parque_modelos_catalogo WHERE id=$1",[leeb.id])).activo,false);
+  assert.equal((await first("SELECT count(*)::int AS n FROM public.parque_modelos_catalogo WHERE nombre='LEEB 5.280 - 36 M' AND activo")).n,0);
+  assert.equal((await first("SELECT count(*)::int AS n FROM public.parque_modelos_catalogo WHERE nombre='CABEZAL 1000'")).n,0);
+  const npNewHolland = await first(`INSERT INTO public.maquinaria_operacion_lineas(marca,marca_nombre,subgrupo,modelo)
+    VALUES('OTROS','NEW HOLLAND','COSECHADORAS','CR 7.90') RETURNING modelo_catalogo_id`);
+  assert.ok(npNewHolland.modelo_catalogo_id);
+  await db.exec(`
+    UPDATE public.parque_stock_maquinas SET saldo_actual=1 WHERE chasis='CH03';
+    INSERT INTO public.parque_stock_maquinas VALUES ('New Holland','Tractor','T7.260','CH10','SKU-09',1);
+  `);
+  assert.deepEqual((await availableNewHolland()).rows,[
+    {nombre:"CR 7.90",subgrupo:"COSECHADORAS"},
+    {nombre:"CR 8.90",subgrupo:"COSECHADORAS"},
+    {nombre:"T7.260",subgrupo:"TRACTORES"},
+  ]);
+  console.log("Stock model checks passed: initial stock, new entries, positive balances, unique catalog identity and retired entries.");
   console.log("Shared identity checks passed: Parque reconciliation, aliases, type correction, order/import links, other brands, numeric variants and retired history.");
   console.log("PostgreSQL checks passed: NP normalization, duplicates, uppercase, registration, edit, remove, restore, historical preservation and permissions.");
 } finally { await db.close(); }
