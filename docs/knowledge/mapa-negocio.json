@@ -2983,6 +2983,18 @@
       ]
     },
     {
+      "id": "repuestos.historico",
+      "title": "Histórico de repuestos",
+      "module": "repuestos",
+      "description": "Compara tres años hasta el mismo corte por cliente o repuesto. Por repuesto muestra importes y cantidades netas de cada año en la tabla y en Excel, con notas de crédito negativas y cantidades desconocidas vacías.",
+      "sources": [
+        "src/pages/RepuestosHistorico.tsx",
+        "supabase/migrations/20261119110000_parts_history_full_year_brand.sql",
+        "supabase/migrations/20261223160000_parts_history_annual_quantities.sql",
+        "docs/knowledge/06-Repuestos.md"
+      ]
+    },
+    {
       "id": "repuestos.stock",
       "title": "Stock de repuestos",
       "module": "repuestos",

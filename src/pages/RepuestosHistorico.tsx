@@ -12,8 +12,12 @@ import { PartsReportState } from "@/components/ventas/PartsReportState";
 import { Button } from "@/components/ui/button";
 import { SUCURSALES } from "@/lib/constants";
 
-type Row = { clave: string; nombre: string | null; descripcion: string | null; actual: number | null; anterior: number | null; antiguo: number | null };
+type Period = "actual" | "anterior" | "antiguo";
+type Row = { clave: string; nombre: string | null; descripcion: string | null }
+  & Record<Period, number | null> & Partial<Record<`cantidad_${Period}`, number | null>>;
 type Report = { anio: number; anios_con_datos: number[]; filas: Row[] };
+const periods = ["actual", "anterior", "antiguo"] as const;
+const quantity = new Intl.NumberFormat("es-PY", { maximumFractionDigits: 6 });
 const money = (value: number | null) => value == null ? "—" : "$ " + new Intl.NumberFormat("es-PY", { maximumFractionDigits: 0 }).format(value);
 const percent = (value: number | null, signed = true) => value == null ? "—" : new Intl.NumberFormat("es-PY", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: signed ? "exceptZero" : "auto" }).format(value);
 const variation = (row: Row) => row.actual == null || row.anterior == null || row.anterior <= 0 ? null : (row.actual-row.anterior)/row.anterior;
@@ -59,15 +63,26 @@ function HistoricalWorkspace() {
   const columns: SalesDisplayColumn<Row>[] = [
     { key: "nombre", label: view === "clientes" ? "Cliente" : "Código", kind: "text", value: row => row.nombre, weight: view === "clientes" ? 2.5 : 1.2 },
     ...(view === "repuestos" ? [{ key: "descripcion", label: "Descripción", kind: "text" as const, value: (row: Row) => row.descripcion, weight: 2.3 }] : []),
-    ...(["actual", "anterior", "antiguo"] as const).map((key,index) => ({
-      key, label: "Ventas " + (year-index), kind: "number" as const, align: "right" as const,
-      value: (row: Row) => row[key], render: (row: Row) => money(row[key]), excelFormat: '"$" #,##0', weight: 1.3,
-    })),
+    ...periods.flatMap((key, index): SalesDisplayColumn<Row>[] => {
+      const periodYear = year - index;
+      const sales: SalesDisplayColumn<Row> = {
+        key, label: "Ventas " + periodYear, kind: "number", align: "right",
+        value: row => row[key], render: row => money(row[key]), excelFormat: '"$" #,##0', weight: 1.3,
+      };
+      if (view !== "repuestos") return [sales];
+      const quantityKey = `cantidad_${key}` as const;
+      return [sales, {
+        key: quantityKey, label: "Cant. " + periodYear, kind: "number", align: "center", weight: 1,
+        value: row => row[quantityKey] ?? null,
+        render: row => row[quantityKey] == null ? "—" : quantity.format(row[quantityKey]),
+        excelFormat: "General",
+      }];
+    }),
     { key: "diferencia", label: "Variación $", kind: "number", align: "right", value: difference, render: row => money(difference(row)), excelFormat: '"$" #,##0', weight: 1.2 },
     { key: "variacion", label: "Variación %", kind: "number", align: "right", value: variation, render: row => percent(variation(row)), excelFormat: "0.0%" },
     { key: "participacion", label: "Participación %", kind: "number", align: "right", value: participation, render: row => percent(participation(row), false), excelFormat: "0.0%", weight: 1.2 },
   ];
-  const totals = (field: "actual" | "anterior" | "antiguo") => query.data?.anios_con_datos.includes(year-["actual","anterior","antiguo"].indexOf(field))
+  const totals = (field: Period) => query.data?.anios_con_datos.includes(year-periods.indexOf(field))
     ? rows.reduce((sum,row) => sum+(row[field] ?? 0),0) : null;
   const totalRow: Row = { clave: "total", nombre: null, descripcion: null, actual: totals("actual"), anterior: totals("anterior"), antiguo: totals("antiguo") };
   const ready = valid && query.isSuccess;
@@ -102,7 +117,7 @@ function HistoricalWorkspace() {
         <SalesDataTable key={view + cutoff + branch + brand} title={view === "clientes" ? "Evolución de compras por cliente" : "Evolución de ventas por repuesto"}
           rows={rows} columns={columns} initialSort={{ key: "actual", direction: "desc" }}
           rowKey={row => row.clave} fileName={"historico-" + view + ".xlsx"} sheetName="Histórico"
-          empty="Sin movimientos para estos filtros." desktopBreakpoint={640} visibleRows={20} />
+          empty="Sin movimientos para estos filtros." desktopBreakpoint={view === "repuestos" ? 1024 : 640} visibleRows={20} />
       </>}
   </PageShell>;
 }
