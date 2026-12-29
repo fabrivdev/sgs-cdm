@@ -24,6 +24,8 @@ La geometría de referencia fue simplificada para su visualización a partir de 
 
 Anulación sin borrar historial: [33-Anulacion-pedidos](33-Anulacion-pedidos.md). Backend instalado con aprobación específica; publicar frontend no requiere reaplicar la migración.
 
+En **Operaciones → Origen**, el campo **Código VEIC** muestra el código de producto de la ficha de stock vinculada a cada unidad.
+
 ## Catálogo
 
 Los modelos identificados en Stock de máquinas con saldo positivo y tipo reconocido se incorporan al catálogo común, tanto para el stock que ya existe como para las nuevas cargas. Nuevo pedido los muestra bajo su marca y tipo. Se preservan las equivalencias del catálogo y los modelos o marcas retirados. La migración `20261223190000_register_stock_models_in_machine_catalog.sql` incorpora los modelos sin modificar el inventario físico.
