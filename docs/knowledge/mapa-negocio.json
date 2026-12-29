@@ -2919,7 +2919,8 @@
         "supabase/migrations/20261222170000_fix_machine_delivery_partial_billing.sql",
         "supabase/migrations/20261222180000_assign_delivery_documentation_to_blanca.sql",
         "supabase/migrations/20261222190000_machine_delivery_documentation_checklist.sql",
-        "supabase/migrations/20261223120000_simplify_delivery_bank_review.sql"
+        "supabase/migrations/20261223120000_simplify_delivery_bank_review.sql",
+        "supabase/migrations/20261223150000_keep_invoiced_machines_in_delivery_flow.sql"
       ]
     },
     {
@@ -2930,6 +2931,7 @@
       "sources": [
         "src/pages/MaquinariaOperaciones.tsx",
         "supabase/migrations/20261223130000_machine_operations_dispatch_confirmation.sql",
+        "supabase/migrations/20261223150000_keep_invoiced_machines_in_delivery_flow.sql",
         "src/components/parque/DeliveryTasks.tsx",
         "src/components/NotificationsPanel.tsx",
         "supabase/migrations/20261221150000_delivery_task_personal_status.sql",

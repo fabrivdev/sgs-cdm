@@ -181,29 +181,41 @@ const formatNpCode = (value: string | null | undefined) => {
   return normalizeNpCode(raw) ?? raw.toUpperCase();
 };
 
-// Las líneas históricas que todavía no tienen una marca identificada no
-// pueden generar una fila en parque_maquinas -- para ellas
-// "EN_PARQUE"/"TRANSFERIDA" nunca va a llegar, aunque la venta este 100%
-// cerrada. En ese caso la operación cerrada/facturada es la señal de entrega.
-// Las marcas reales nuevas sí son elegibles mediante el catálogo y dependen
-// de entrar al Parque, igual que CLAAS y HORSCH.
+type UnitDelivery = { entregada: boolean; despachada: boolean; regularizado: boolean; factura_historica: boolean };
+
 function entregaStateFromUnit(
   unitEstado: string | null | undefined,
   unitChasis: string | null | undefined,
-  marca: string | null | undefined,
-  operacionEstado: string | null | undefined,
   stockChasisSet: Set<string> | undefined,
-  esHistorico = false,
+  delivery?: UnitDelivery,
   billed = false,
 ): EntregaState {
-  if (unitEstado === "EN_PARQUE" || unitEstado === "TRANSFERIDA") return "ENTREGADO";
   if (unitEstado === "CANCELADA") return "CANCELADA";
-  if (billed && (operacionEstado === "CERRADA" || (operacionEstado === "FACTURADA" && esHistorico))) return "ENTREGADO";
-  const esParqueEligible = Boolean(normalizeMachineBrand(marca) && normalizeMachineBrand(marca) !== "OTROS");
-  if (billed && !esParqueEligible && operacionEstado === "FACTURADA") return "ENTREGADO";
+  if (delivery?.entregada || (delivery?.factura_historica && billed)) return "ENTREGADO";
   const normalizado = normalizarChasis(unitChasis);
   if (normalizado && stockChasisSet?.has(normalizado)) return "EN_STOCK";
   return "NO_DISPONIBLE";
+}
+
+function useOperationDeliveries(unitIds: string[]) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: [...operationDispatchKey, user?.id, unitIds],
+    enabled: !!user?.id && unitIds.length > 0,
+    refetchInterval: 30_000,
+    retry: false,
+    queryFn: async () => {
+      const deliveries = new Map<string, UnitDelivery>();
+      for (let offset = 0; offset < unitIds.length; offset += 200) {
+        const { data, error } = await db.rpc("maquinaria_estados_entrega_operaciones", {
+          p_unidad_ids: unitIds.slice(offset, offset + 200),
+        });
+        if (error) throw error;
+        for (const row of data ?? []) deliveries.set(row.unidad_id, row);
+      }
+      return deliveries;
+    },
+  });
 }
 
 // El arribo y la confirmación física son etapas distintas. La ETA no cambia el estado.
@@ -799,7 +811,6 @@ function OperationsNavigation({ pending }: { pending: boolean }) {
 
 export default function MaquinariaOperaciones() {
   const modelCatalog = useMachineCatalog();
-  const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -889,24 +900,7 @@ export default function MaquinariaOperaciones() {
     queryFn: () => fetchConfirmedBillingUnitIds(unitIds),
     retry: false,
   });
-  const dispatchQuery = useQuery({
-    queryKey: [...operationDispatchKey, user?.id, unitIds],
-    enabled: Boolean(user?.id) && !importsView && unitIds.length > 0,
-    refetchInterval: 30_000,
-    retry: false,
-    queryFn: async () => {
-      const confirmed = new Map<string, boolean>();
-      for (let offset = 0; offset < unitIds.length; offset += 200) {
-        const { data, error } = await db.rpc("maquinaria_unidades_despachadas_operaciones", {
-          p_unidad_ids: unitIds.slice(offset, offset + 200),
-        });
-        if (error) throw error;
-        for (const row of data ?? []) if (row.unidad_id) confirmed.set(row.unidad_id, row.regularizado === true);
-      }
-      return confirmed;
-    },
-  });
-
+  const { data: deliveryByUnit } = useOperationDeliveries(unitIds);
   // "En stock" exige prueba real: el chasis de la unidad tiene que existir
   // en el inventario fisico (parque_stock_maquinas, el Excel de TOTVS). Se
   // trae el set completo de chasis normalizados una sola vez -- es liviano
@@ -931,28 +925,6 @@ export default function MaquinariaOperaciones() {
     },
   });
 
-  // Para líneas históricas sin marca, "entrega" también depende del estado
-  // real de la OPERACION (FACTURADA/CERRADA) -- se busca aparte por
-  // operacion_id, igual patron que entregaQuery, sin tocar la base.
-  const operacionIds = useMemo(
-    () => importsView ? [] : Array.from(new Set((operationsQuery.data ?? []).map((row) => (row as OrderRow).operacion_id).filter(Boolean))),
-    [importsView, operationsQuery.data],
-  );
-  const operacionEstadoQuery = useQuery({
-    queryKey: ["machine-operations-estado-operacion", operacionIds],
-    enabled: !importsView && operacionIds.length > 0,
-    queryFn: async () => {
-      const map = new Map<string, string>();
-      for (let i = 0; i < operacionIds.length; i += 200) {
-        const chunk = operacionIds.slice(i, i + 200);
-        const { data, error } = await db.from("maquinaria_operaciones").select("id,estado").in("id", chunk);
-        if (error) throw error;
-        for (const op of data ?? []) map.set(op.id, op.estado);
-      }
-      return map;
-    },
-  });
-
   const marcaOptions = useMemo(
     () => Array.from(new Set((operationsQuery.data ?? []).map((row) => row.marca).filter((v): v is string => !!v))).sort(),
     [operationsQuery.data],
@@ -966,7 +938,6 @@ export default function MaquinariaOperaciones() {
   const billingSnapshot = useMemo<BillingSnapshot | undefined>(() => billingLookupStatus === "ready" && !importsView
     ? { coveredUnitIds: new Set(unitIds), confirmedUnitIds: confirmedBillingUnitIds ?? new Set<string>() }
     : undefined, [billingLookupStatus, importsView, unitIds, confirmedBillingUnitIds]);
-  const estadoByOperacionId = operacionEstadoQuery.data;
   const stockChasisSet = stockChasisQuery.data;
   const normalizedRows = useMemo(() => (operationsQuery.data ?? []).map(row => normalizeOperationModel(row, modelCatalog.data)), [operationsQuery.data, modelCatalog.data]);
   const modeloOptions = useMemo(() => operationModelOptions(normalizedRows, marca, tipoMaquina), [normalizedRows, marca, tipoMaquina]);
@@ -990,7 +961,7 @@ export default function MaquinariaOperaciones() {
       if (billingState && !matchesMulti(orderState, billingState)) return false;
       if (!matchesMulti(condicion, orderRow.condicion)) return false;
       const unit = entregaByUnitId?.get(orderRow.id);
-      if (entrega.length && !matchesMulti(entrega, entregaStateFromUnit(unit?.estado, unit?.chasis, orderRow.marca, estadoByOperacionId?.get(orderRow.operacion_id), stockChasisSet, orderRow.es_historico, billingState === "COMPLETADO"))) return false;
+      if (entrega.length && !matchesMulti(entrega, entregaStateFromUnit(unit?.estado, unit?.chasis, stockChasisSet, deliveryByUnit?.get(orderRow.id), billingState === "COMPLETADO"))) return false;
     }
     if (!matchesOperationFilters(row, { marca, modelo, tipo: tipoMaquina, vinculoNp: importsView ? vinculoNp : [] })) return false;
     const q = search.trim().toUpperCase();
@@ -998,7 +969,7 @@ export default function MaquinariaOperaciones() {
     const common = [row.np_numero, formatNpCode(row.np_numero), row.cliente_nombre, row.marca, row.producto, row.modelo, row.modelo_original, row.chasis];
     const importValues = importsView ? [(row as ImportRow).proveedor, (row as ImportRow).oc, (row as ImportRow).po] : [(row as OrderRow).comercial];
     return [...common, ...importValues].some((v) => String(v ?? "").toUpperCase().includes(q));
-  }), [normalizedRows, importsView, search, orderState, marca, modelo, tipoMaquina, vinculoNp, condicion, llegada, situacion, entrega, entregaByUnitId, confirmedBillingUnitIds, estadoByOperacionId, stockChasisSet, requestedOperationIds]);
+  }), [normalizedRows, importsView, search, orderState, marca, modelo, tipoMaquina, vinculoNp, condicion, llegada, situacion, entrega, entregaByUnitId, confirmedBillingUnitIds, deliveryByUnit, stockChasisSet, requestedOperationIds]);
 
   const activeCount = [marca, modelo, tipoMaquina, ...(importsView ? [vinculoNp, llegada, situacion] : [orderState, condicion, entrega])]
     .filter(values => values.length > 0).length;
@@ -1053,7 +1024,7 @@ export default function MaquinariaOperaciones() {
     { key: "condicion", label: "Condición", kind: "text", value: r => CONDITION_LABEL[(r as OrderRow).condicion ?? ""] ?? (r as OrderRow).condicion },
     { key: "origen", label: "Origen", kind: "text", value: r => SUPPLY_LABEL[(r as OrderRow).abastecimiento ?? ""] ?? null },
     { key: "facturacion", label: "Facturación", kind: "text", value: r => billingStateLabel(orderBillingState(r as OrderRow, entregaByUnitId?.get(r.id)?.estado, confirmedBillingUnitIds?.has(r.id)), billingLookupStatus) },
-    { key: "entrega", label: "Entrega", kind: "text", value: r => { const o = r as OrderRow; const u = entregaByUnitId?.get(o.id); const s = entregaStateFromUnit(u?.estado, u?.chasis, o.marca, estadoByOperacionId?.get(o.operacion_id), stockChasisSet, o.es_historico, orderBillingState(o, u?.estado, confirmedBillingUnitIds?.has(o.id)) === "COMPLETADO"); return s ? ENTREGA_LABEL[s] : null; } },
+    { key: "entrega", label: "Entrega", kind: "text", value: r => { const o = r as OrderRow; const u = entregaByUnitId?.get(o.id); const s = entregaStateFromUnit(u?.estado, u?.chasis, stockChasisSet, deliveryByUnit?.get(o.id), orderBillingState(o, u?.estado, confirmedBillingUnitIds?.has(o.id)) === "COMPLETADO"); return s ? ENTREGA_LABEL[s] : null; } },
     { key: "valor", label: "Valor", kind: "number", align: "right", value: r => (r as OrderRow).valor_venta == null ? null : Number((r as OrderRow).valor_venta) },
   ];
   const list = useSectionTable({ rows, columns, initialSort: { key: "fecha", direction: "desc" },
@@ -1181,7 +1152,7 @@ export default function MaquinariaOperaciones() {
         <div className="overflow-hidden">
           {operationsQuery.isLoading ? <div className="p-8 text-center text-[13px] text-muted-foreground">Cargando…</div> :
             importsView ? <ImportsTable rows={list.ordered as ImportRow[]} sort={list.sort} heading={list.heading} onSelect={setSelectedImport} /> :
-              <OrdersTable rows={list.ordered as OrderRow[]} sort={list.sort} heading={list.heading} onSelect={(row) => setSelected(row.operacion_id)} entregaByUnitId={entregaByUnitId} confirmedBillingUnitIds={confirmedBillingUnitIds} dispatchedUnitIds={dispatchQuery.data} billingLookupStatus={billingLookupStatus} estadoByOperacionId={estadoByOperacionId} stockChasisSet={stockChasisSet} />}
+              <OrdersTable rows={list.ordered as OrderRow[]} sort={list.sort} heading={list.heading} onSelect={(row) => setSelected(row.operacion_id)} entregaByUnitId={entregaByUnitId} confirmedBillingUnitIds={confirmedBillingUnitIds} deliveryByUnit={deliveryByUnit} billingLookupStatus={billingLookupStatus} stockChasisSet={stockChasisSet} />}
         </div>
         {!rows.length && !operationsQuery.isLoading && <div className="p-10 text-center text-[12px] text-muted-foreground">No hay {importsView ? "importaciones" : "líneas"} con estos filtros.</div>}
       </>}
@@ -1217,10 +1188,10 @@ function DispatchCheck({ regularized }: { regularized?: boolean }) {
   </span>;
 }
 
-export function OrdersTable({ rows, heading, sort, onSelect, entregaByUnitId, confirmedBillingUnitIds, dispatchedUnitIds, billingLookupStatus = "ready", estadoByOperacionId, stockChasisSet }: { rows: OrderRow[]; heading: (key: string) => React.ReactNode; sort?: SalesSort; onSelect: (row: OrderRow) => void; entregaByUnitId?: Map<string, { estado: string; chasis: string | null }>; confirmedBillingUnitIds?: Set<string>; dispatchedUnitIds?: Map<string, boolean>; billingLookupStatus?: BillingLookupStatus; estadoByOperacionId?: Map<string, string>; stockChasisSet?: Set<string> }) {
+export function OrdersTable({ rows, heading, sort, onSelect, entregaByUnitId, confirmedBillingUnitIds, deliveryByUnit, billingLookupStatus = "ready", stockChasisSet }: { rows: OrderRow[]; heading: (key: string) => React.ReactNode; sort?: SalesSort; onSelect: (row: OrderRow) => void; entregaByUnitId?: Map<string, { estado: string; chasis: string | null }>; confirmedBillingUnitIds?: Set<string>; deliveryByUnit?: Map<string, UnitDelivery>; billingLookupStatus?: BillingLookupStatus; stockChasisSet?: Set<string> }) {
   const [mobileState, setMobileState] = useState("facturacion");
   const billing=(row:OrderRow)=>orderBillingState(row,entregaByUnitId?.get(row.id)?.estado,billingLookupStatus==="ready"?(confirmedBillingUnitIds?.has(row.id)??false):undefined);
-  const delivery=(row:OrderRow)=>{const unit=entregaByUnitId?.get(row.id);return entregaStateFromUnit(unit?.estado,unit?.chasis,row.marca,estadoByOperacionId?.get(row.operacion_id),stockChasisSet,row.es_historico,billing(row) === "COMPLETADO");};
+  const delivery=(row:OrderRow)=>{const unit=entregaByUnitId?.get(row.id);return entregaStateFromUnit(unit?.estado,unit?.chasis,stockChasisSet,deliveryByUnit?.get(row.id),billing(row) === "COMPLETADO");};
   const schema: {key:string;label:string;width:string;hiddenBelow?:"md"|"lg"}[]=[
     {key:"np",label:"NP",width:"md:w-[9%] lg:w-[8%]",hiddenBelow:"md"},
     {key:"fecha",label:"Fecha",width:"lg:w-[8%]",hiddenBelow:"lg"},
@@ -1254,12 +1225,12 @@ export function OrdersTable({ rows, heading, sort, onSelect, entregaByUnitId, co
     const text=value(column.key,r);
     const deliveryState=delivery(r);
     const style=column.key==="marca"?brandClass(r.marca):column.key==="condicion"?conditionClass(r.condicion):column.key==="origen"?supplyClass(r.abastecimiento):column.key==="facturacion"?billingStateClass(billing(r),billingLookupStatus):column.key==="entrega"&&deliveryState?entregaClass(deliveryState):"";
-    if (column.key === "entrega" && dispatchedUnitIds?.has(r.id)) {
+    if (column.key === "entrega" && deliveryByUnit?.get(r.id)?.despachada) {
       return <div className="inline-flex max-w-full items-center gap-1.5 align-middle">
         {deliveryState && <Badge variant="outline" className={cn("min-w-0 px-1.5 text-[10px]",style)}>
           <span className="truncate">{text}</span>
         </Badge>}
-        <DispatchCheck regularized={dispatchedUnitIds.get(r.id)} />
+        <DispatchCheck regularized={deliveryByUnit?.get(r.id)?.regularizado} />
       </div>;
     }
     const content = ["marca","condicion","origen","facturacion","entrega"].includes(column.key)&&text!=="—"
@@ -1268,7 +1239,7 @@ export function OrdersTable({ rows, heading, sort, onSelect, entregaByUnitId, co
   }}));
   return <><div className="hidden items-center justify-between gap-2 px-2 py-1 sm:flex md:hidden"><span className="text-[12px] font-medium">Líneas de pedido</span><select aria-label="Estado visible" value={mobileState} onChange={event=>setMobileState(event.target.value)} className="h-11 min-w-0 rounded-md border bg-background px-2 text-base"><option value="facturacion">Facturación</option><option value="entrega">Entrega</option></select></div>
     <CompactListTable rows={rows} columns={columns} id={r=>r.id} label="Operaciones de máquinas" sort={sort} heading={heading} onSelect={onSelect}
-    mobileColumns={[{ key: "modelo", label: "Pedido", kind: "text", width: "w-auto", value: r => r.modelo, render: r => {const status=mobileStatus(r);return <MobileRecord primary={r.modelo || r.producto || "Sin modelo"} secondary={<><span className="block font-mono">{formatNpCode(r.np_numero)}</span><span className="block truncate">{r.cliente_nombre || "Sin cliente"}</span></>} context={<><span aria-label={`${status.axis}: ${status.label}`} className={cn("rounded border px-1.5 py-0.5 text-[10px]",status.className)}>{status.label}</span>{dispatchedUnitIds?.has(r.id) && <DispatchCheck regularized={dispatchedUnitIds.get(r.id)} />}</>} />;} }]}
+    mobileColumns={[{ key: "modelo", label: "Pedido", kind: "text", width: "w-auto", value: r => r.modelo, render: r => {const status=mobileStatus(r);return <MobileRecord primary={r.modelo || r.producto || "Sin modelo"} secondary={<><span className="block font-mono">{formatNpCode(r.np_numero)}</span><span className="block truncate">{r.cliente_nombre || "Sin cliente"}</span></>} context={<><span aria-label={`${status.axis}: ${status.label}`} className={cn("rounded border px-1.5 py-0.5 text-[10px]",status.className)}>{status.label}</span>{deliveryByUnit?.get(r.id)?.despachada && <DispatchCheck regularized={deliveryByUnit?.get(r.id)?.regularizado} />}</>} />;} }]}
     actions={{width:"w-11 sm:w-[14%] md:w-[4%] lg:w-[3%]",render:r=><button type="button" aria-label={`Ver NP ${formatNpCode(r.np_numero)}`} title="Ver pedido" className="flex h-11 w-11 max-w-full items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-ring md:h-7 md:w-7" onClick={event=>{event.stopPropagation();onSelect(r);}}><Eye className="h-4 w-4 text-muted-foreground" aria-hidden="true" /></button>}} /></>;
 }
 
@@ -2268,11 +2239,10 @@ export function OperationDrawer({ operationId, billingSnapshot, initialTab = "re
     }];
   }) ?? [];
   const detailStockChassis = new Set<string>((detail?.stock ?? []).map(stockRow => normalizarChasis(stockRow.chasis)).filter(Boolean));
-  const deliveredUnitsCount = activeUnits.filter(unit => {
-    const line = detail?.lines.find(candidate => candidate.id === unit.linea_id);
-    return entregaStateFromUnit(unit.estado, unit.chasis, line?.marca, detail?.estado, detailStockChassis,
-      Boolean(line?.datos_extraidos?.historico_pedido), billedIds.has(unit.id)) === "ENTREGADO";
-  }).length;
+  const { data: deliveries } = useOperationDeliveries(detailUnitIds);
+  const deliveredUnitsCount = activeUnits.filter(unit => entregaStateFromUnit(
+    unit.estado, unit.chasis, detailStockChassis, deliveries?.get(unit.id), billedIds.has(unit.id),
+  ) === "ENTREGADO").length;
   const deliveryComplete = totalUnits > 0 && deliveredUnitsCount === totalUnits;
   const deliveryLabel = deliveryComplete ? "Entregado" : "Entrega pendiente";
   const summaryBillingState = simpleState === "CANCELADA" ? simpleState : billingComplete ? "COMPLETADO" : "PENDIENTE";

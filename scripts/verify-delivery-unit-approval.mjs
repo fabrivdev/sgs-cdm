@@ -398,7 +398,55 @@ try {
   await assert.rejects(regularize(historical,{logistica:"2026-06-14"}),/ya está completo/);
   await as(coordinatorUser);
   await assert.rejects(operationsDispatch([ready]),/Sin acceso a Operaciones/);
-  console.log("Verificados los controles por unidad, el checklist de Documentación y la facturación posterior a la entrega.");
+
+  const invoicedBeforeDelivery = id(110);
+  await db.exec(`
+    ALTER TABLE public.maquinaria_unidades_operacion ADD COLUMN valor_facturado numeric, ADD COLUMN moneda text;
+    UPDATE public.maquinaria_operacion_lineas SET datos_extraidos=
+      '{"historico_pedido":{"factura_numero":"001-001-0005359","factura_fecha":"2026-12-16"}}' WHERE id='${id(96)}';
+    INSERT INTO public.maquinaria_operaciones VALUES
+      ('${id(111)}','NP0999','Cliente prueba',DATE '2026-12-28','Comercial',NULL,'CERRADA');
+    INSERT INTO public.maquinaria_operacion_lineas(id,operacion_id,modelo,datos_extraidos)
+      VALUES ('${id(112)}','${id(111)}','Cabezal usado','{}');
+    INSERT INTO public.maquinaria_unidades_operacion
+      VALUES ('${invoicedBeforeDelivery}','${id(112)}',1,'PRE-FACT-01','EN_PARQUE',100,'USD');
+    INSERT INTO public.maquinaria_documentos VALUES ('${id(113)}','${id(111)}','FACTURA_VENTA');
+    INSERT INTO public.maquinaria_facturas_venta_unidades VALUES ('${id(113)}','${invoicedBeforeDelivery}');
+  `);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261223150000_keep_invoiced_machines_in_delivery_flow.sql",import.meta.url),"utf8"));
+  const deliveryStatus = units => rows("SELECT * FROM public.maquinaria_estados_entrega_operaciones($1)",[units]);
+  await assert.rejects(deliveryStatus([invoicedBeforeDelivery]),/Sin acceso a Operaciones/);
+  await as(admin);
+  const initial = (await inbox()).find(row=>row.id===invoicedBeforeDelivery);
+  assert.equal(initial.facturada,true);
+  assert.equal(initial.stock,"stock");
+  assert.equal(initial.entregada_en,null);
+  assert.equal((await inbox("todas")).some(row=>row.id===billedUnit),false);
+  assert.ok((await inbox("entregadas")).some(row=>row.id===historical));
+  assert.equal((await deliveryStatus([invoicedBeforeDelivery]))[0].entregada,false);
+  assert.equal((await stage(invoicedBeforeDelivery)).venta_documentacion.importe,"100.00");
+  await save(invoicedBeforeDelivery,"comercial",{fecha:"2099-05-01"});
+  await assert.rejects(rows("SELECT public.maquinaria_guardar_entrega_fisica($1,current_date,NULL,'Entrega',NULL)",[invoicedBeforeDelivery]),/Completá Documentación/);
+  await as(coordinatorUser);
+  const financial = await save(invoicedBeforeDelivery,"documentos",{documentacion:{revisado:true,partes:[cash,bank,credit],mes_facturacion:"2099-06"}});
+  assert.equal(financial.controles.documentos,"listo");
+  assert.equal(financial.documentacion.mes_facturacion,null);
+  await as(service);
+  assert.equal((await save(invoicedBeforeDelivery,"servicios")).controles.servicios,"listo");
+  await as(manager);
+  assert.equal((await save(invoicedBeforeDelivery,"gerencia")).etapa,"autorizada");
+  await as(logistics);
+  assert.ok((await rows("SELECT * FROM public.maquinaria_avisos_logistica_entrega()")).some(row=>row.unidad_id===invoicedBeforeDelivery));
+  await rows("SELECT public.maquinaria_marcar_entrega_enviada($1)",[invoicedBeforeDelivery]);
+  await as(manager);
+  assert.ok((await inbox()).some(row=>row.id===invoicedBeforeDelivery && row.enviado_en));
+  await rows("SELECT public.maquinaria_guardar_entrega_fisica($1,(now() AT TIME ZONE 'America/Asuncion')::date,NULL,NULL,NULL)",[invoicedBeforeDelivery]);
+  assert.ok((await inbox("entregadas")).some(row=>row.id===invoicedBeforeDelivery && row.facturada));
+  assert.equal((await inbox()).some(row=>row.id===invoicedBeforeDelivery),false);
+  assert.deepEqual((await deliveryStatus([invoicedBeforeDelivery]))[0],{
+    unidad_id:invoicedBeforeDelivery,entregada:true,despachada:true,regularizado:false,factura_historica:false,
+  });
+  console.log("Verificados los controles por unidad y la facturación anterior y posterior a la entrega.");
 } catch (error) {
   console.error(error.message, error.code ?? '', error.where ?? '', error.position ?? '');
   process.exitCode = 1;

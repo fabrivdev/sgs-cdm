@@ -17,7 +17,7 @@ const modalities = [
 type Modality = typeof modalities[number]["id"];
 type Part = { modalidad: Modality; importe: string } & Record<string, string | boolean>;
 export type DeliveryDocumentationData = { partes: Part[]; revisado: boolean; mes_facturacion: string };
-export type DeliverySale = { importe: string | null; moneda: string };
+export type DeliverySale = { importe: string | null; moneda: string; facturada?: boolean };
 export type ApprovedDocumentation = DeliverySale & { partes: Part[] };
 
 const amountText = (value: string) => value.trim().replace(",", ".");
@@ -92,6 +92,7 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
   const [activePart, setActivePart] = useState<Modality | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [deferred, setDeferred] = useState(false);
+  const billsAfterDelivery = deferred && !sale?.facturada;
   const [month, setMonth] = useState("");
   const paidParts = modalities.flatMap(({ id }) => {
     const part = parts[id];
@@ -103,7 +104,7 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
   const matches = expected > 0n && total === expected;
   const remaining = expected - total;
   const completeParts = paidParts.filter(validPart).length;
-  const monthAllowed = !deferred || Boolean(month && (!deliveryDate || month >= deliveryDate.slice(0, 7)));
+  const monthAllowed = !billsAfterDelivery || Boolean(month && (!deliveryDate || month >= deliveryDate.slice(0, 7)));
   const canSave = !disabled && matches && paidParts.length > 0 && completeParts === paidParts.length && reviewed && monthAllowed;
   const update = (id: Modality, key: string, value: string | boolean) => {
     setReviewed(false);
@@ -127,7 +128,7 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (canSave) save({ partes: paidParts, revisado: reviewed, mes_facturacion: deferred ? month : "" });
+    if (canSave) save({ partes: paidParts, revisado: reviewed, mes_facturacion: billsAfterDelivery ? month : "" });
   }
 
   return <form className="space-y-3 rounded-lg border bg-card p-3 max-sm:border-0 max-sm:bg-transparent max-sm:p-2" onSubmit={submit}>
@@ -207,12 +208,12 @@ export function DeliveryDocumentation({ sale, deliveryDate, disabled, children, 
         </Button>)}
       </div>
     </section>
-    <div className="space-y-2 border-t pt-2">
+    {!sale?.facturada && <div className="space-y-2 border-t pt-2">
       <Confirm checked={deferred} onChange={setDeferred}>Facturar después de la entrega</Confirm>
       {deferred && <label className="block max-w-56 space-y-1 text-xs font-medium"><span>Mes previsto de facturación</span>
         <Input type="month" min={deliveryDate?.slice(0, 7)} value={month} onChange={event => setMonth(event.target.value)} />
       </label>}
-    </div>
+    </div>}
     {children}
     <div className="space-y-2 border-t pt-2 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-2 max-sm:bg-background max-sm:px-2 max-sm:pb-2">
       <Confirm checked={reviewed} onChange={setReviewed}>Revisé todos los tramos antes de la entrega</Confirm>

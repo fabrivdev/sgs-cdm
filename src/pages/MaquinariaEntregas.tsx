@@ -18,6 +18,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { supabase } from "@/integrations/supabase/client";
 import { deliveryTaskDate } from "@/lib/machineDeliveryTasks";
+import { operationDispatchKey } from "@/lib/machineDeliveryDispatch";
 import { cn } from "@/lib/utils";
 
 const views = [
@@ -160,7 +161,7 @@ export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
   const mutation = useMutation({
     mutationFn:async()=>{
       const {error}=await unitRpc("maquinaria_guardar_entrega_fisica",{
-        p_unidad:detail.id,p_fecha:date,p_mes_facturacion:month ? month+"-01" : null,
+        p_unidad:detail.id,p_fecha:date,p_mes_facturacion:!detail.facturada && month ? month+"-01" : null,
         p_motivo:reason,p_version:detail.registro?.version ?? null,
       });
       if(error) throw error;
@@ -170,6 +171,7 @@ export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
       void client.invalidateQueries({queryKey:["machine-delivery-physical-unit",user?.id,detail.id]});
       void client.invalidateQueries({queryKey:["machine-delivery-units-inbox"]});
       void client.invalidateQueries({queryKey:["machine-delivery-unit-approval"]});
+      void client.invalidateQueries({queryKey:operationDispatchKey});
       toast.success("Entrega física registrada");
     },
     onError:error=>toast.error(error.message),
@@ -180,13 +182,13 @@ export function PhysicalDelivery({ detail }: {detail: PhysicalDetail}) {
       </Button>}
     {(detail.registro || detail.stock==="entregada" || !detail.facturada && detail.mes_facturacion_previsto) && <div className="flex flex-wrap items-center gap-2 text-xs">
       {detail.registro && <span>Entregada el {dateLabel(detail.registro.fecha)}</span>}
-      {detail.stock==="entregada" && !detail.registro && <span>Entregada por facturación · sin fecha real registrada</span>}
+      {detail.stock==="entregada" && !detail.registro && <span>Venta histórica · sin fecha de entrega registrada</span>}
       {!detail.facturada && detail.mes_facturacion_previsto && <span className="text-muted-foreground">Facturación prevista · {monthLabel(detail.mes_facturacion_previsto)}</span>}
     </div>}
     {editing && <form className="space-y-2 rounded-lg border bg-card p-3" onSubmit={event=>{event.preventDefault();mutation.mutate();}}>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="space-y-1 text-xs"><span>Fecha real de entrega</span><Input type="date" required value={date} onChange={e=>setDate(e.target.value)}/></label>
-        <label className="space-y-1 text-xs"><span>Mes previsto de facturación</span><Input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>
+        {!detail.facturada && <label className="space-y-1 text-xs"><span>Mes previsto de facturación</span><Input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>}
       </div>
       <Textarea aria-label="Motivo del registro" placeholder={detail.requiere_motivo ? "Motivo del registro o corrección" : "Motivo, si corresponde"} rows={2}
         value={reason} onChange={e=>setReason(e.target.value)} required={detail.requiere_motivo} />

@@ -89,7 +89,7 @@ describe("Parque and imports compact lists",()=>{
   });
   it("orders preserves billing, delivery, money and the original selection",()=>{
     const row={id:"U1",operacion_id:"OP1",np_numero:"000101",np_fecha:"2026-09-17",cliente_nombre:"CLIENTE CON NOMBRE MUY LARGO",comercial:null,marca:"CLAAS",producto:"COSECHADORAS",modelo:machine.modelo_tipo,cantidad:1,condicion:"NUEVA",abastecimiento:"STOCK",estado_fuente:"FACTURADA",estado_operacion:"FACTURADA",chasis:machine.serie,estado_disponibilidad:"DISPONIBLE",disponibilidad_detalle:null,estado_importacion_fuente:null,eta:null,ata:null,proveedor:null,factura_venta:"FACT 5106",factura_fecha:"2026-09-22",costo_producto:null,valor_venta:111234.56,moneda_valor:"USD",observaciones:null,actualizado_en:"2026-09-18",es_historico:false};
-    const select=vi.fn();setup(<OrdersTable rows={[row]} heading={key=>key} onSelect={select} entregaByUnitId={new Map([[row.id,{estado:"FACTURADA",chasis:machine.serie}]])} estadoByOperacionId={new Map([[row.operacion_id,"FACTURADA"]])} stockChasisSet={new Set([machine.serie])}/>);
+    const select=vi.fn();setup(<OrdersTable rows={[row]} heading={key=>key} onSelect={select} entregaByUnitId={new Map([[row.id,{estado:"FACTURADA",chasis:machine.serie}]])} stockChasisSet={new Set([machine.serie])}/>);
     const table=screen.getByRole("table",{name:"Operaciones de máquinas"});const cells=within(within(table).getAllByRole("row")[1]).getAllByRole("cell");
     expect(cells[7]).toHaveTextContent("Pendiente");expect(cells[8]).toHaveTextContent("En stock");expect(cells[9]).toHaveClass("text-right");expect(cells[9]).toHaveTextContent("$ 111.234,56");expect(cells[9]).not.toHaveTextContent("USD");
     expect(cells[7]).not.toHaveClass("hidden");expect(cells[8]).toHaveClass("hidden");
@@ -102,7 +102,7 @@ describe("Parque and imports compact lists",()=>{
     const row={id:"U1",operacion_id:"OP1",np_numero:"000101",np_fecha:"2026-09-17",cliente_nombre:"CLIENTE CON NOMBRE MUY LARGO",comercial:null,marca:"CLAAS",producto:"COSECHADORAS",modelo:machine.modelo_tipo,cantidad:1,condicion:"NUEVA",abastecimiento:"STOCK",estado_fuente:"FACTURADA",estado_operacion:"FACTURADA",chasis:machine.serie,estado_disponibilidad:"DISPONIBLE",disponibilidad_detalle:null,estado_importacion_fuente:null,eta:null,ata:null,proveedor:null,factura_venta:"FACT 5106",factura_fecha:"2026-09-22",costo_producto:null,valor_venta:111234.56,moneda_valor:"USD",observaciones:null,actualizado_en:"2026-09-18",es_historico:false};
     const blocked={...row,id:"U2",np_numero:"000102",chasis:"NO-STOCK"};
     const select=vi.fn();
-    setup(<OrdersTable rows={[row,blocked]} heading={key=>key} onSelect={select} entregaByUnitId={new Map([[row.id,{estado:"FACTURADA",chasis:machine.serie}],[blocked.id,{estado:"FACTURADA",chasis:blocked.chasis}]])} confirmedBillingUnitIds={new Set()} estadoByOperacionId={new Map([[row.operacion_id,"FACTURADA"]])} stockChasisSet={new Set([machine.serie])}/>);
+    setup(<OrdersTable rows={[row,blocked]} heading={key=>key} onSelect={select} entregaByUnitId={new Map([[row.id,{estado:"FACTURADA",chasis:machine.serie}],[blocked.id,{estado:"FACTURADA",chasis:blocked.chasis}]])} confirmedBillingUnitIds={new Set()} stockChasisSet={new Set([machine.serie])}/>);
     const stockedRow=screen.getByRole("button",{name:"Ver NP NP0101"}).closest("tr")!;
     const blockedRow=screen.getByRole("button",{name:"Ver NP NP0102"}).closest("tr")!;
     expect(within(stockedRow).getByLabelText("Facturación: Pendiente")).toBeVisible();
@@ -152,7 +152,7 @@ describe("Parque and imports compact lists",()=>{
     mocks.tables.maquinaria_pedidos_lineas_estado_actual = units;
     mocks.tables.maquinaria_unidades_operacion = units.map(({id,chasis})=>({id,chasis,estado:"DISPONIBLE"}));
     mocks.rpc.mockImplementation((name:string)=>Promise.resolve({
-      error:null, data:name==="maquinaria_unidades_despachadas_operaciones" ? [{unidad_id:"U1"}] : [],
+      error:null, data:name==="maquinaria_estados_entrega_operaciones" ? [{unidad_id:"U1",despachada:true}] : [],
     }));
     setup(<MaquinariaOperaciones/>,"/parque-operaciones");
     const check = await screen.findByRole("img",{name:"Envío confirmado por Logística"});
@@ -161,7 +161,7 @@ describe("Parque and imports compact lists",()=>{
     expect(shipped).toContainElement(check);
     expect(within(shipped).getByText("Pendiente",{exact:true})).toBeInTheDocument();
     expect(within(sibling).queryByRole("img",{name:"Envío confirmado por Logística"})).toBeNull();
-    expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_unidades_despachadas_operaciones",{p_unidad_ids:["U1","U2"]});
+    expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_estados_entrega_operaciones",{p_unidad_ids:["U1","U2"]});
   });
   it("stock keeps centered fractions, full hover and duplicate warnings",async()=>{
     setup(<StockMaquinasTab/>);await screen.findAllByRole("button",{name:`Detalle ${machine.modelo_tipo}`});
@@ -364,10 +364,11 @@ it("mantiene pendiente la plataforma de una NP histórica con una sola máquina 
     {...base,id:unitA.id,modelo:"Cosechadora",chasis:unitA.chasis},
     {...base,id:unitB.id,modelo:"Plataforma",chasis:unitB.chasis},
   ]} heading={key=>key} onSelect={vi.fn()} confirmedBillingUnitIds={new Set([unitA.id])}
-    entregaByUnitId={new Map([[unitA.id,unitA],[unitB.id,unitB]])}
-    estadoByOperacionId={new Map([[order.id,order.estado]])} stockChasisSet={new Set([unitB.chasis])}/>);
+    entregaByUnitId={new Map([[unitA.id,{...unitA,estado:"EN_PARQUE"}],[unitB.id,unitB]])}
+    stockChasisSet={new Set([unitA.chasis,unitB.chasis])}/>);
   const table = screen.getByRole("table",{name:"Operaciones de máquinas"});
   expect(within(table).getByRole("row",{name:/Cosechadora/})).toHaveTextContent("Facturado");
+  expect(within(table).getByRole("row",{name:/Cosechadora/})).toHaveTextContent("En stock");
   expect(within(table).getByRole("row",{name:/Plataforma/})).toHaveTextContent("Pendiente");
 
 });
