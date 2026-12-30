@@ -28,6 +28,8 @@ En **Operaciones → Origen**, el campo **Código VEIC** muestra el código de p
 
 En **Stock de máquinas**, el ícono junto al chasis y el detalle del modelo muestran la reserva por unidad según la trazabilidad. El número de NP se muestra con acceso a Operaciones. Cuando solo consta el vínculo de stock, se identifica como «Vinculada a una NP».
 
+Con acceso a Operaciones y Aprobaciones, Stock también contrasta las unidades vigentes en stock de la bandeja de entrega. Una coincidencia única por chasis permite identificar el pedido aunque exista una ficha histórica en Parque. Se excluyen unidades facturadas o despachadas de ese cruce, y si existe un vínculo directo de stock se exige la misma unidad.
+
 ## Catálogo
 
 Los modelos identificados en Stock de máquinas con saldo positivo y tipo reconocido se incorporan al catálogo común, tanto para el stock que ya existe como para las nuevas cargas. Nuevo pedido los muestra bajo su marca y tipo. Se preservan las equivalencias del catálogo y los modelos o marcas retirados. La migración `20261223190000_register_stock_models_in_machine_catalog.sql` incorpora los modelos sin modificar el inventario físico.

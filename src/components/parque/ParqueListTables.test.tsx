@@ -105,6 +105,28 @@ describe("Parque and imports compact lists",()=>{
     expect(screen.queryByRole("img", { name: /NP0006/ })).not.toBeInTheDocument();
     if (!canSeeOrder) expect(screen.queryByText(/NP0003/)).not.toBeInTheDocument();
   });
+  it("reconoce la NP0003 en stock aunque la LEXION figure en el parque histórico", async () => {
+    mocks.tables.parque_stock_maquinas = [
+      { ...stock, chasis: "C5500717", modelo: "LEXION 750 TT", unidad_operacion_id: null },
+      { ...stock, id: "S2", chasis: "C5500718", unidad_operacion_id: null },
+      { ...stock, id: "S3", chasis: "C5500719", unidad_operacion_id: null },
+    ];
+    mocks.tables.maquinaria_stock_trazabilidad = [
+      { id: "S1", estado_disponibilidad: "EN_PARQUE", estado_operacion: "ABASTECIMIENTO", np_numero: "NP0003" },
+    ];
+    mocks.rpc.mockResolvedValue({ error: null, data: [
+      { id: "U1", np: "NP0003", chasis: "C5500717", facturada: false, enviado_en: null },
+      { id: "U2", np: "NP0006", chasis: "C5500718", facturada: true, enviado_en: null },
+      { id: "U3", np: "NP0007", chasis: "C5500719", facturada: false, enviado_en: "2026-12-29" },
+    ] });
+    setup(<StockMaquinasTab />);
+    const icon = await screen.findByRole("img", { name: "Reservada para NP0003" });
+    expect(icon.closest("tr")).toHaveTextContent("C5500717");
+    expect(screen.getAllByRole("img", { name: /Reservada para/ })).toHaveLength(1);
+    expect(mocks.rpc).toHaveBeenCalledWith("maquinaria_bandeja_entrega_unidades", expect.objectContaining({
+      p_estado: "vigentes", p_disponibilidad: "stock",
+    }));
+  });
   it("orders preserves billing, delivery, money and the original selection",()=>{
     const row={id:"U1",operacion_id:"OP1",np_numero:"000101",np_fecha:"2026-09-17",cliente_nombre:"CLIENTE CON NOMBRE MUY LARGO",comercial:null,marca:"CLAAS",producto:"COSECHADORAS",modelo:machine.modelo_tipo,cantidad:1,condicion:"NUEVA",abastecimiento:"STOCK",estado_fuente:"FACTURADA",estado_operacion:"FACTURADA",chasis:machine.serie,estado_disponibilidad:"DISPONIBLE",disponibilidad_detalle:null,estado_importacion_fuente:null,eta:null,ata:null,proveedor:null,factura_venta:"FACT 5106",factura_fecha:"2026-09-22",costo_producto:null,valor_venta:111234.56,moneda_valor:"USD",observaciones:null,actualizado_en:"2026-09-18",es_historico:false};
     const select=vi.fn();setup(<OrdersTable rows={[row]} heading={key=>key} onSelect={select} entregaByUnitId={new Map([[row.id,{estado:"FACTURADA",chasis:machine.serie}]])} stockChasisSet={new Set([machine.serie])}/>);

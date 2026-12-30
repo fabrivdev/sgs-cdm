@@ -40,8 +40,45 @@ type StockTrace = {
   np_numero?: string | null;
 };
 
-function stockReservationLabel(row: StockMaquina, trace?: StockTrace, canSeeOrder = false) {
+type PendingDeliveryStock = {
+  id: string;
+  np: string | null;
+  chasis: string | null;
+  facturada: boolean;
+  enviado_en: string | null;
+};
+
+const deliveryInbox = supabase.rpc.bind(supabase) as unknown as (
+  name: "maquinaria_bandeja_entrega_unidades",
+  args: { p_busqueda: string; p_estado: string; p_desde: number; p_limite: number; p_operacion: null;
+    p_unidad: null; p_disponibilidad: string; p_control: null; p_fecha: null }
+) => PromiseLike<{ data: PendingDeliveryStock[] | null; error: unknown }>;
+
+const chassisKey = (value: string | null) => (value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+async function loadPendingDeliveriesByChassis() {
+  const matches = new Map<string, PendingDeliveryStock[]>();
+  const pageSize = 100;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await deliveryInbox("maquinaria_bandeja_entrega_unidades", {
+      p_busqueda: "", p_estado: "vigentes", p_desde: offset, p_limite: pageSize,
+      p_operacion: null, p_unidad: null, p_disponibilidad: "stock", p_control: null, p_fecha: null,
+    });
+    if (error) throw error;
+    for (const unit of data ?? []) {
+      const key = chassisKey(unit.chasis);
+      if (!key || !unit.np || unit.facturada !== false || unit.enviado_en) continue;
+      const candidates = matches.get(key) ?? [];
+      if (!candidates.some(candidate => candidate.id === unit.id)) candidates.push(unit);
+      matches.set(key, candidates);
+    }
+    if (!data || data.length < pageSize) return matches;
+  }
+}
+
+function stockReservationLabel(row: StockMaquina, trace: StockTrace | undefined, canSeeOrder: boolean, delivery?: PendingDeliveryStock) {
   if (Number(row.saldo_actual) <= 0) return null;
+  if (delivery) return `Reservada para ${delivery.np}`;
   if (trace?.estado_disponibilidad === "RESERVADO" && trace.estado_operacion) {
     return canSeeOrder && trace.np_numero ? `Reservada para ${trace.np_numero}` : "Reservada para una NP";
   }
@@ -71,6 +108,7 @@ export type StockMaquinasResumen = {
 export function StockMaquinasTab({ onResumenChange }: { onResumenChange?: (value: StockMaquinasResumen) => void }) {
   const { can, hasSectionAccess, user } = useAuth();
   const canSeeOrder = hasSectionAccess("parque.operaciones");
+  const canSeeDelivery = canSeeOrder && hasSectionAccess("entregas.aprobaciones");
   const [rows, setRows] = useState<StockMaquina[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -110,6 +148,11 @@ export function StockMaquinasTab({ onResumenChange }: { onResumenChange?: (value
       return new Map(trace.map(row => [row.id, row]));
     },
   });
+  const { data: deliveriesByChassis } = useQuery({
+    queryKey: ["stock-maquinas-entregas-vigentes", user?.id, canSeeDelivery],
+    enabled: !!user?.id && canSeeDelivery && rows.length > 0,
+    queryFn: loadPendingDeliveriesByChassis,
+  });
 
   const options = useMemo(() => ({
     branches: [...new Set(rows.map((row) => row.sucursal).filter((value): value is string => !!value))].sort(),
@@ -120,7 +163,7 @@ export function StockMaquinasTab({ onResumenChange }: { onResumenChange?: (value
   const duplicateChassis = useMemo(() => {
     const counts = new Map<string, number>();
     rows.forEach((row) => {
-      const chassis = row.chasis?.trim().toUpperCase();
+      const chassis = chassisKey(row.chasis);
       if (chassis) counts.set(chassis, (counts.get(chassis) ?? 0) + 1);
     });
     return new Set([...counts].filter(([, count]) => count > 1).map(([chassis]) => chassis));
@@ -147,7 +190,14 @@ export function StockMaquinasTab({ onResumenChange }: { onResumenChange?: (value
   const list = useSectionTable({ rows: filtered, columns, title: "Stock de máquinas", fileName: "stock-maquinas.xlsx", initialSort: { key: "marca", direction: "asc" }, disabled: loading || !!loadError });
   const lastImport = rows.reduce<string | null>((latest, row) => !latest || row.importado_en > latest ? row.importado_en : latest, null);
   const activeCount = (q ? 1 : 0) + (branch !== "all" ? 1 : 0) + (brand !== "all" ? 1 : 0) + (type !== "all" ? 1 : 0) + (condition !== "all" ? 1 : 0);
-  const reservationLabel = (row: StockMaquina) => stockReservationLabel(row, stockTrace?.get(row.id), canSeeOrder);
+  const reservationLabel = (row: StockMaquina) => {
+    const key = chassisKey(row.chasis);
+    const candidates = canSeeDelivery ? deliveriesByChassis?.get(key) : undefined;
+    const delivery = row.unidad_operacion_id
+      ? candidates?.find(candidate => candidate.id === row.unidad_operacion_id)
+      : !duplicateChassis.has(key) && candidates?.length === 1 ? candidates[0] : undefined;
+    return stockReservationLabel(row, stockTrace?.get(row.id), canSeeOrder, delivery);
+  };
   const detailFields = (row: StockMaquina) => {
     const fields = columns.map(c => [c.label, String(c.value(row) ?? "—")] as const);
     const reservation = reservationLabel(row);
@@ -168,7 +218,7 @@ export function StockMaquinasTab({ onResumenChange }: { onResumenChange?: (value
     };
     return {...column,...layout[column.key], className:["producto_codigo","chasis"].includes(column.key)?"font-mono":undefined,
       render:row=>{
-        const repeated = !!row.chasis && duplicateChassis.has(row.chasis.trim().toUpperCase());
+        const repeated = duplicateChassis.has(chassisKey(row.chasis));
         const pendingTransfer = pendingParkTransfer(row);
         if(column.key==="marca")return <MarcaBadge marca={row.marca} className="max-w-full whitespace-nowrap text-[10px]" />;
         if(column.key==="modelo")return <CompactListInfo label={row.modelo??"—"} fields={detailFields(row).concat([["Chasis repetido",repeated?"Sí":"No"],["Ingreso desde Parque",pendingTransfer?"Pendiente de autorizar":"No"]])} />;
@@ -176,7 +226,7 @@ export function StockMaquinasTab({ onResumenChange }: { onResumenChange?: (value
         if(column.key==="chasis")return <span className="flex min-w-0 items-center gap-1"><span className="truncate">{row.chasis??"—"}</span><StockReservationIcon label={reservationLabel(row)} />{(repeated||pendingTransfer)&&<AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" role="img" aria-label={pendingTransfer?"Ingreso desde Parque pendiente de autorizar":"Chasis repetido"} />}</span>;
         if(column.key==="saldo")return Number(row.saldo_actual).toLocaleString("es-PY");
         return String(column.value(row)??"—");
-      },title:row=>column.key==="chasis"&&pendingParkTransfer(row)?`${row.chasis} · Ingreso desde Parque pendiente de autorizar`:column.key==="chasis"&&row.chasis&&duplicateChassis.has(row.chasis.trim().toUpperCase())?`${row.chasis} · Este chasis aparece en más de una referencia del archivo`:String(column.value(row)??"—")};
+      },title:row=>column.key==="chasis"&&pendingParkTransfer(row)?`${row.chasis} · Ingreso desde Parque pendiente de autorizar`:column.key==="chasis"&&duplicateChassis.has(chassisKey(row.chasis))?`${row.chasis} · Este chasis aparece en más de una referencia del archivo`:String(column.value(row)??"—")};
   });
 
   const clear = () => { setQ(""); setBranch("all"); setBrand("all"); setType("all"); setCondition("all"); };
@@ -203,7 +253,7 @@ export function StockMaquinasTab({ onResumenChange }: { onResumenChange?: (value
         <CompactListTable rows={list.ordered} columns={viewColumns} id={row=>row.id} label="Stock de máquinas" sort={list.sort} heading={list.heading}
           mobileColumns={[
             { ...viewColumns.find(c => c.key === "modelo")!, width: "w-[78%]", render: row => <CompactListInfo label={row.modelo ?? "—"}
-              summary={<MobileRecord primary={row.modelo ?? "Sin modelo"} secondary={<span className="inline-flex items-center gap-1 font-mono">{row.chasis || "Sin chasis"}<StockReservationIcon label={reservationLabel(row)} /></span>} context={<>{row.marca && <MarcaBadge marca={row.marca} className="px-1 text-[10px]" />}{(pendingParkTransfer(row) || (!!row.chasis && duplicateChassis.has(row.chasis.trim().toUpperCase()))) && <span className="inline-flex items-center gap-1 text-amber-700"><AlertTriangle className="h-3 w-3" />{pendingParkTransfer(row) ? "Ingreso pendiente de autorizar" : "Chasis repetido"}</span>}</>} />}
+              summary={<MobileRecord primary={row.modelo ?? "Sin modelo"} secondary={<span className="inline-flex items-center gap-1 font-mono">{row.chasis || "Sin chasis"}<StockReservationIcon label={reservationLabel(row)} /></span>} context={<>{row.marca && <MarcaBadge marca={row.marca} className="px-1 text-[10px]" />}{(pendingParkTransfer(row) || duplicateChassis.has(chassisKey(row.chasis))) && <span className="inline-flex items-center gap-1 text-amber-700"><AlertTriangle className="h-3 w-3" />{pendingParkTransfer(row) ? "Ingreso pendiente de autorizar" : "Chasis repetido"}</span>}</>} />}
               fields={detailFields(row).concat([["Ingreso desde Parque", pendingParkTransfer(row) ? "Pendiente de autorizar" : "No"]])} /> },
             { ...viewColumns.find(c => c.key === "saldo")!, width: "w-[22%]", align: "right" },
           ]}
