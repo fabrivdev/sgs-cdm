@@ -8,10 +8,10 @@ import { ParqueTab } from "./ParqueTab";
 import ParqueClientes from "@/pages/ParqueClientes";
 import MaquinariaOperaciones, { OperationDrawer, OrdersTable } from "@/pages/MaquinariaOperaciones";
 
-const mocks=vi.hoisted(()=>({tables:{} as Record<string,Record<string,unknown>[]>,can:vi.fn(),isAdmin:false,errorTable:"",rpc:vi.fn(),transfer:vi.fn(),
+const mocks=vi.hoisted(()=>({tables:{} as Record<string,Record<string,unknown>[]>,can:vi.fn(),hasSectionAccess:vi.fn(),isAdmin:false,errorTable:"",rpc:vi.fn(),transfer:vi.fn(),
   sheet:vi.fn((rows:unknown[][])=>({"!ref":"A1:Z3",rows})),json:vi.fn((rows:Record<string,unknown>[])=>({rows})),write:vi.fn()}));
 vi.mock("pdfjs-dist",()=>({getDocument:vi.fn(),GlobalWorkerOptions:{}}));
-vi.mock("@/hooks/useAuth",()=>({useAuth:()=>({user:{id:"U1"},can:mocks.can,isAdmin:mocks.isAdmin,roles:[],hasSectionAccess:()=>true})}));
+vi.mock("@/hooks/useAuth",()=>({useAuth:()=>({user:{id:"U1"},can:mocks.can,isAdmin:mocks.isAdmin,roles:[],hasSectionAccess:mocks.hasSectionAccess})}));
 vi.mock("@/hooks/useMachineCatalog",()=>({useMachineCatalog:()=>({data:{brands:[],models:[],aliases:[]},isLoading:false})}));
 vi.mock("./TransferirMaquinaDialog",()=>({TransferirMaquinaDialog:(props:unknown)=>{mocks.transfer(props);return null;}}));
 vi.mock("./NuevaMaquinaDialog",()=>({NuevaMaquinaDialog:()=>null}));
@@ -33,6 +33,7 @@ const imported={id:"I1",numero_unidad:1,cantidad_lote:3,importacion_linea_id:"IL
 beforeEach(()=>{
   vi.stubGlobal("innerWidth", 1024);
   vi.clearAllMocks();mocks.errorTable="";mocks.isAdmin=false;mocks.can.mockReturnValue(true);
+  mocks.hasSectionAccess.mockReturnValue(true);
   vi.stubGlobal("ResizeObserver",class{observe(){}disconnect(){}});
   vi.stubGlobal("matchMedia",vi.fn().mockReturnValue({matches:false,addListener:vi.fn(),removeListener:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()}));
   mocks.tables={parque_maquinas:[machine,{...machine,id:"M2",cliente_id:"C2",marca:"HORSCH",modelo_tipo:"OTRO MODELO",serie:"000999",anio:2022}],clientes:[{id:"C1",nombre:"CLIENTE CON NOMBRE MUY LARGO",sucursal:"Santa Rita",activo:true},{id:"C2",nombre:"OTRO CLIENTE",sucursal:"Katuete",activo:true}],contactos_cliente:[{id:"T1",cliente_id:"C1",nombre:"Contacto",telefono:"000123456",es_principal:true,activo:true}],parque_stock_maquinas:[stock,{...stock,id:"S2",producto_codigo:"000002",saldo_actual:2.5}],maquinaria_importacion_unidades_operativas:[imported,{...imported,id:"I2",llave_interna:"CLA111-2",numero_unidad:2,chasis:null,stock_fisico_confirmado:false,costo_stock_habilitado:false,estado_disponibilidad:"SIN_CHASIS"}]};
@@ -86,6 +87,23 @@ describe("Parque and imports compact lists",()=>{
     expect(cells).toHaveLength(2); expect(cells[1]).toHaveTextContent("1,25");
     fireEvent.click(screen.getByRole("button",{name:"Ordenar Stock de máquinas"}));
     expect(await screen.findByRole("button",{name:/Ordenar Chasis:/})).toBeInTheDocument();
+  });
+  it.each([true, false])("muestra la reserva de Stock según el acceso a Operaciones (%s)", async (canSeeOrder) => {
+    mocks.hasSectionAccess.mockReturnValue(canSeeOrder);
+    if (!canSeeOrder) vi.stubGlobal("innerWidth", 390);
+    mocks.tables.maquinaria_stock_trazabilidad = [
+      { id: "S1", estado_disponibilidad: "RESERVADO", estado_operacion: "ABASTECIMIENTO", np_numero: "NP0003" },
+      { id: "S2", estado_disponibilidad: "VENDIDO_PENDIENTE_ENTREGA", estado_operacion: "FACTURADA", np_numero: "NP0006" },
+    ];
+    setup(<StockMaquinasTab />);
+    const label = canSeeOrder ? "Reservada para NP0003" : "Reservada para una NP";
+    const icon = await screen.findByRole("img", { name: label });
+    const row = icon.closest("tr")!;
+    expect(row).toHaveTextContent("1,25");
+    fireEvent.click(within(row).getByRole("button", { name: `Detalle ${machine.modelo_tipo}` }));
+    expect(await screen.findByText(label)).toBeVisible();
+    expect(screen.queryByRole("img", { name: /NP0006/ })).not.toBeInTheDocument();
+    if (!canSeeOrder) expect(screen.queryByText(/NP0003/)).not.toBeInTheDocument();
   });
   it("orders preserves billing, delivery, money and the original selection",()=>{
     const row={id:"U1",operacion_id:"OP1",np_numero:"000101",np_fecha:"2026-09-17",cliente_nombre:"CLIENTE CON NOMBRE MUY LARGO",comercial:null,marca:"CLAAS",producto:"COSECHADORAS",modelo:machine.modelo_tipo,cantidad:1,condicion:"NUEVA",abastecimiento:"STOCK",estado_fuente:"FACTURADA",estado_operacion:"FACTURADA",chasis:machine.serie,estado_disponibilidad:"DISPONIBLE",disponibilidad_detalle:null,estado_importacion_fuente:null,eta:null,ata:null,proveedor:null,factura_venta:"FACT 5106",factura_fecha:"2026-09-22",costo_producto:null,valor_venta:111234.56,moneda_valor:"USD",observaciones:null,actualizado_en:"2026-09-18",es_historico:false};
@@ -344,8 +362,8 @@ it("muestra en Origen el código VEIC de la unidad de stock vinculada", async ()
   ];
 
   setup(<OperationDrawer operationId={order.id} initialTab="trazabilidad" onOpenChange={vi.fn()} onEdit={vi.fn()} onChanged={vi.fn()} />);
-  const firstUnit = (await screen.findByText("CR5.85 · #1")).closest(".rounded-xl")!;
-  const secondUnit = screen.getByText("CR5.85 · #2").closest(".rounded-xl")!;
+  const firstUnit = (await screen.findByText("CR5.85 · #1")).closest<HTMLElement>(".rounded-xl")!;
+  const secondUnit = screen.getByText("CR5.85 · #2").closest<HTMLElement>(".rounded-xl")!;
   expect(within(firstUnit).getByText("Código VEIC")).toBeVisible();
   expect(within(firstUnit).getByText("VEIC_000001")).toBeVisible();
   expect(within(secondUnit).getByText("Código VEIC")).toBeVisible();
